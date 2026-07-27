@@ -512,7 +512,7 @@ class EMPR_Admin {
 }
 .emr-card--muted { background: #f8fafc; }
 .emr-card.emr-card--moving {
-  box-shadow: 0 0 0 2px #2563eb, 0 8px 24px rgba(37,99,235,.15);
+  box-shadow: 0 0 0 2px var(--wpr-brand, #2563eb), 0 8px 24px color-mix(in srgb, var(--wpr-brand, #2563eb) 15%, transparent);
 }
 /* ── Card header ──────────────────────────────────────────────────────────── */
 .emr-card__hd {
@@ -546,7 +546,7 @@ class EMPR_Admin {
   transition: background .1s, color .1s, border-color .1s;
 }
 .emr-ctrl:hover:not(:disabled) {
-  background: #2563eb; border-color: #2563eb; color: #fff;
+  background: var(--wpr-brand, #2563eb); border-color: var(--wpr-brand, #2563eb); color: #fff;
 }
 .emr-ctrl:disabled {
   opacity: .25; cursor: default; pointer-events: none;
@@ -595,7 +595,7 @@ class EMPR_Admin {
   padding: .25rem .3rem; border-radius: 4px;
   outline: none; transition: background .12s, box-shadow .12s;
 }
-.emr-row__name:focus     { background: #fff; box-shadow: 0 0 0 2px #2563eb40; }
+.emr-row__name:focus     { background: #fff; box-shadow: 0 0 0 2px color-mix(in srgb, var(--wpr-brand, #2563eb) 25%, transparent); }
 .emr-row__name--err      { background: #fef2f2 !important; box-shadow: 0 0 0 2px #dc262660 !important; }
 .emr-row__clr {
   width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
@@ -859,7 +859,7 @@ class EMPR_Admin {
                     Send email notifications to employees
                   </label>
                   <?php empr_field( 'notifications_enabled' ); ?>
-                  <p class="description">When enabled, employees receive emails for: new account creation (with login details and a secure password-setup link), shift assignments, shift time changes, and leave request approvals or rejections. Applies to all staff including existing employees.</p>
+                  <p class="description">When enabled, employees receive emails for key roster events: being added to the roster, new shift assignments, and changes to the time of a shift they are on. Notifications for other features, such as leave decisions and shift swaps, are sent where those features are available on your plan. Applies to all staff including existing employees.</p>
                 </td>
               </tr>
             </table>
