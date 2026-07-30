@@ -227,7 +227,7 @@
   }
 
   function renderFeatures() {
-    var notifOn = false;
+    var notifOn = SET.notificationsEnabled === true;
 
     return '<div class="wpr-wiz-step">' +
       '<h2 class="wpr-wiz-step__title" id="emr-wiz-title">Features &amp; Permissions</h2>' +

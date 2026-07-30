@@ -19,17 +19,95 @@
  *      the two contexts (.wpr-avail-grid2 is admin-only, .wpr-avail-row is
  *      frontend-only) are simply inert in the other, which is fine.
  *
- * Tiers: 1024 tablet · 768 large phone · 600 table card-stack · 480 phone.
+ * Tiers: 1440/1200/1024 laptop→tablet · 768 large phone · 600 table card-stack
+ *        · 480 phone.
+ *
+ * The laptop/tablet tiers below are floored at min-width:769px on purpose. This
+ * file loads last, so an unfloored max-width:1440px rule would also win at
+ * 400px and silently undo the tighter phone sizing both base files already set
+ * in their own 720px/600px blocks.
  *
  * NOTE: this file must not live under the top-level assets/ directory — the
  * packaging step removes that folder, so it would 404 in the shipped plugin.
  */
+
+/* ══════════════════ SHIFT CALENDAR — LAPTOP (769–1440px) ══════════════════ */
+/*
+ * Week view is the widest thing the plugin renders: the member column plus one
+ * column per day. At the base minimums that is 176 + 7×140 = 1156px, which is
+ * wider than the content area of a 1280 or 1366 laptop once the WP admin menu
+ * is expanded — so .wpr-roster-wrap starts scrolling sideways on the most
+ * common screen the roster is actually used on.
+ *
+ * Rather than step the minimums down per breakpoint, tie them to the viewport
+ * so the fit is continuous. The 380px reserve (admin menu + page padding +
+ * member column) is deliberately generous, and costs nothing when it
+ * over-reserves: .wpr-roster-table is width:100%, so whatever room is left over
+ * is redistributed across the columns anyway. min-width here is only a floor.
+ */
+@media (min-width: 769px) and (max-width: 1440px) {
+  .wpr-roster-th,
+  .wpr-roster-cell        { min-width: clamp(88px, calc((100vw - 380px) / 7), 140px); }
+  .wpr-roster-th--member,
+  .wpr-roster-member-cell { width:     clamp(120px, 12vw, 176px);
+                            min-width: clamp(120px, 12vw, 176px); }
+}
+
+/* ══════════════════ SHIFT CALENDAR — SMALL LAPTOP (769–1200px) ══════════════════ */
+@media (min-width: 769px) and (max-width: 1200px) {
+  /* Once the day columns are down near 100px the base .75rem cell padding is a
+     third of the column. */
+  .wpr-roster-th,
+  .wpr-roster-cell   { padding-left: .45rem; padding-right: .45rem; }
+  .wpr-roster-shift  { padding: .3rem .4rem; }
+
+  /* The base rule ellipsises shift titles on one line. That is right for a wide
+     column and useless in a narrow one, where nearly every title becomes
+     "Kitchen ass…" — wrap to a second line instead. */
+  .wpr-rshift__title { white-space: normal; overflow-wrap: anywhere; }
+
+  /* Day view: narrower cards so two still fit side by side. */
+  .wpr-roster-table--day .wpr-roster-cell { grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); }
+}
 
 /* ══════════════════ TABLET (≤ 1024px) ══════════════════ */
 @media (max-width: 1024px) {
   /* Two side-by-side analytics panels get too narrow to read before the
      720px block would otherwise rescue them. */
   .wpr-analytics-grid { grid-template-columns: 1fr; }
+}
+
+/* ══════════════════ SHIFT CALENDAR — TABLET (769–1024px) ══════════════════ */
+@media (min-width: 769px) and (max-width: 1024px) {
+  /* Month view: 7 columns behind a 700px floor. That floor is wider than the
+     content area of a portrait tablet whenever something else is sharing the
+     width (the WP admin menu expanded, or a theme sidebar on the shortcode
+     page), and the grid scrolls sideways inside .wpr-calendar__scroll. 620px
+     still leaves ~88px per day, which holds a legible pill. */
+  .wpr-calendar__head,
+  .wpr-calendar__grid { min-width: 620px; }
+  .wpr-cal-cell       { min-height: 92px; padding: .3rem; }
+  .wpr-cal-dow        { padding: .45rem .25rem; font-size: var(--wpr-text-xs); }
+  .wpr-cal-cell__num  { width: 20px; height: 20px; font-size: var(--wpr-text-xs); }
+
+  /* Day view: one card per row is the honest layout at this width. */
+  .wpr-roster-table--day .wpr-roster-cell { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
+
+  /* Location is the least load-bearing line in a week-view block and the first
+     one to wrap badly. Titles and times stay. */
+  .wpr-roster-table--week .wpr-rshift__loc { display: none; }
+}
+
+/* ══════════════════ SHORT LAPTOP SCREENS ══════════════════ */
+/*
+ * A 1366×768 laptop gives the browser ~600px of viewport height. Six month rows
+ * at the base 108px minimum is 648px of grid before the admin bar, the plugin
+ * toolbar or the day-name header — so the month never fits on one screen on the
+ * machine most of these installs run on. Trimming the row minimum keeps two
+ * pills visible per day and brings the whole month back into view.
+ */
+@media (min-width: 1025px) and (max-height: 820px) {
+  .wpr-cal-cell { min-height: 88px; }
 }
 
 /* ══════════════════ LARGE PHONE (≤ 768px) ══════════════════ */

@@ -1065,7 +1065,7 @@
         <div class="wpr-view">
           ${toolbarHTML()}
           <div class="wpr-roster-wrap">
-            <table class="wpr-roster-table">
+            <table class="wpr-roster-table wpr-roster-table--${viewMode}">
               <thead><tr>
                 <th class="wpr-roster-th wpr-roster-th--member">Team Member</th>
                 ${dayHeaders}

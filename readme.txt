@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.8.16
+Stable tag: 2.8.18
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,13 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.18 =
+* The shift calendar now fits the screen you are actually using. Week view previously needed about 1156 pixels for the staff column plus seven days, which is wider than the working area of a 13" or 14" laptop once the WordPress menu is open — so the roster scrolled sideways and the last day or two of the week sat off screen. The columns now size themselves to the space available.
+* Day view no longer stretches each shift across the full width of the screen. Shifts are laid out as cards that sit side by side where there is room and stack where there is not, so they stay a readable width on any monitor.
+* Month view fits a portrait tablet without scrolling sideways, and on a shorter laptop screen the day cells are a little more compact so the whole month is visible at once instead of needing to scroll.
+* On smaller screens the shift blocks tighten up rather than truncate: shift titles wrap to a second line instead of being cut off mid-word, and the location line is dropped from the week view where the columns are narrowest.
+* The hourly pay rate in the staff column now sits on its own line under the role, reading "Employee · Full-time" then "$25.00/hr" beneath it. It is easier to scan and it narrows the staff column, which is the change that buys the most room back on a small laptop.
 
 = 2.8.16 =
 * Your Brand Colour setting now applies across the whole plugin instead of just the main buttons and links. Set it once under EmpRoster > Settings and it flows through every screen.

@@ -833,6 +833,24 @@ select.wpr-input {
 .wpr-roster-cell--off   { background: var(--wpr-slate-50); }
 .wpr-roster-cell--today { background: var(--wpr-brand-tint); }
 
+/* Day view has a single date column, so it absorbs the whole table width and
+   the shift blocks stretch to match — a 1400px-wide card with 13px text in the
+   corner. Flow them as auto-fitting cards instead: one per row when the column
+   is narrow, several across when there is room. Week view keeps the stacked
+   blocks, which is what a 140px column wants. */
+.wpr-roster-table--day .wpr-roster-cell {
+  display: grid;
+  /* min() guard, not decoration: a bare minmax(210px,…) track refuses to shrink
+     below 210px, so on a phone it would push the cell wider than the column. */
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: .4rem;
+  align-content: start;
+}
+.wpr-roster-table--day .wpr-roster-cell .wpr-roster-shift,
+.wpr-roster-table--day .wpr-roster-cell .wpr-roster-leave { margin-bottom: 0; }
+/* Full-width footers inside the cell rather than another card in the flow. */
+.wpr-roster-table--day .wpr-roster-cell .wpr-cell-total { grid-column: 1 / -1; }
+
 /* Member info column */
 .wpr-rmember__name {
   display: block;
@@ -848,7 +866,7 @@ select.wpr-input {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 .25rem;
+  gap: .15rem .25rem;
   margin-top: .2rem;
 }
 .wpr-rmember__role,
@@ -858,9 +876,13 @@ select.wpr-input {
   color: var(--wpr-muted);
   line-height: var(--wpr-lh-snug);
 }
-.wpr-rmember__role + .wpr-rmember__jt::before,
-.wpr-rmember__jt + .wpr-rmember__rate::before,
-.wpr-rmember__role + .wpr-rmember__rate::before {
+/* Pay rate takes a line of its own beneath the role/job-type pair:
+   "Employee · Full-time" then "$25.00/hr". A full-basis flex item is what
+   forces the wrap — the markup order in app-core.js already puts rate last, so
+   no template change is needed. It also frees the widest single value in the
+   member column, which is what was pushing that column wide on small laptops. */
+.wpr-rmember__rate { flex: 0 0 100%; }
+.wpr-rmember__role + .wpr-rmember__jt::before {
   content: '·';
   margin-right: .25rem;
   opacity: .45;
