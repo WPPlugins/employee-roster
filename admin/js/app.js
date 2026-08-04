@@ -908,10 +908,37 @@
       const leaveIdx = buildLeaveIdx(leave, true); // keyed 'YYYY-MM-DD:userId'
 
       // Employees get a single synthetic row using their own USER context.
-      // Roster-wide view: only show staff with at least one assigned shift in range.
-      const rows = CAN_VIEW_ALL
-        ? staff.filter(u => shifts.some(s => (s.assigned_ids || '').split(',').filter(Boolean).includes(String(u.id))))
-        : [{ id: USER.id, display_name: USER.name, roles: [], pay_rate: USER.pay_rate || 0 }];
+      // Roster-wide view: show staff with at least one assigned shift in range,
+      // plus anyone on approved leave in range — otherwise a leave-only week (common in
+      // future weeks, where no shifts are rostered yet) would hide the leave entirely,
+      // diverging from the Month view which is keyed by date and always shows it.
+      const leaveUserIds = new Set();
+      range.days.forEach(d => {
+        leave.forEach(l => {
+          if (leaveIdx[`${fmtD(d)}:${l.user_id}`]) leaveUserIds.add(String(l.user_id));
+        });
+      });
+
+      let rows;
+      if (CAN_VIEW_ALL) {
+        const hasShift = u => shifts.some(s => (s.assigned_ids || '').split(',').filter(Boolean).includes(String(u.id)));
+        rows = staff.filter(u => hasShift(u) || leaveUserIds.has(String(u.id)));
+        // Leave for someone missing from the staff list (e.g. an account no longer
+        // returned by /staff) still gets a row, mirroring Month view. Skipped while a
+        // skill filter is active, since such a row has no skills to filter on.
+        if (!skillFilter) {
+          const known = new Set(rows.map(u => String(u.id)));
+          leaveUserIds.forEach(uid => {
+            if (known.has(uid)) return;
+            if ((staff || []).some(u => String(u.id) === uid)) return; // filtered out by design
+            const l = leave.find(x => String(x.user_id) === uid);
+            rows.push({ id: uid, display_name: (l && l.display_name) || 'Staff member', roles: [], pay_rate: 0 });
+            known.add(uid);
+          });
+        }
+      } else {
+        rows = [{ id: USER.id, display_name: USER.name, roles: [], pay_rate: USER.pay_rate || 0 }];
+      }
 
       // Build userId→payRate map for daily budget calculation
       const staffPayMap = {};
