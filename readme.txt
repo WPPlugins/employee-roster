@@ -2,9 +2,9 @@
 Contributors: thealiflab
 Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8.19
+Stable tag: 2.8.20
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,10 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.20 =
+* The Upgrade page now opens with a straightforward "Choose a Plan" action, and the note beneath it explains that you can upgrade or change plans at any time.
+* Plan-status messages no longer quote a fixed promotional period, so they stay accurate as pricing changes.
 
 = 2.8.19 =
 * Fixed staff on approved leave disappearing from the Week and Day views of the shift calendar. Anyone on leave was only shown if they also had a shift rostered that week, so leave showed up correctly in the current week but vanished as soon as you navigated to a future week where nothing had been rostered yet — even though the same leave was visible the whole time in Month view. Week and Day view now list everyone who has either a shift or approved leave in the period, matching Month view.
