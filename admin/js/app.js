@@ -247,6 +247,16 @@
   const DAY_SHORT    = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const LEAVE_TYPE   = { annual:'Annual Leave', sick:'Sick Leave', personal:'Personal Leave', unpaid:'Unpaid Leave', other:'Other' };
   const JOB_TYPE_LABEL = { fulltime: 'Full-time', parttime: 'Part-time', casual: 'Casual' };
+  // Casual staff accrue no paid leave — mirrors EMPR_Roles::CASUAL_BLOCKED_LEAVE,
+  // which rejects these server-side. Filtering the picker just avoids the round trip.
+  const CASUAL_BLOCKED_LEAVE = ['annual','sick'];
+
+  function leaveTypeOptions(selected) {
+    return Object.entries(LEAVE_TYPE)
+      .filter(([v]) => USER.jobType !== 'casual' || !CASUAL_BLOCKED_LEAVE.includes(v))
+      .map(([v,l]) => `<option value="${v}" ${selected===v?'selected':''}>${l}</option>`)
+      .join('');
+  }
 
   function fmtDT(dt)   { return dt ? new Date(dt.replace(' ', 'T')).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}) : '—'; }
   function fmtDate(d)  { return d  ? new Date(d + 'T00:00').toLocaleDateString('en-AU')  : '—'; }

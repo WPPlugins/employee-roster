@@ -317,6 +317,7 @@ class EMPR_Admin {
                 'isManager'    => EMPR_Roles::is_manager(),
                 'isAdmin'      => EMPR_Roles::is_admin(),
                 'pay_rate'  => (float) get_user_meta( get_current_user_id(), 'empr_pay_rate', true ),
+                'jobType'   => EMPR_Roles::job_type(),
             ),
             'settings'   => EMPR_Settings::for_js(),
             'pluginUrl'    => EMPR_PLUGIN_URL,
@@ -912,9 +913,7 @@ class EMPR_Admin {
 
     public static function footer_version( $text ) {
         if ( ! self::is_emr_screen() ) return $text;
-        return 'Made with &#9749; by <a href="https://thealiflab.github.io/" target="_blank" rel="noopener noreferrer">thealiflab</a>'
-            . ' &nbsp;&middot;&nbsp; '
-            . '<a href="https://wordpress.org/support/plugin/employee-roster/" target="_blank" rel="noopener noreferrer">Support</a>'
+        return '<a href="https://wordpress.org/support/plugin/employee-roster/" target="_blank" rel="noopener noreferrer">Support</a>'
             . ' &nbsp;|&nbsp; '
             . '<a href="https://employeeroster.io/docs/" target="_blank" rel="noopener noreferrer">Docs</a>'
             . ' &nbsp;|&nbsp; '

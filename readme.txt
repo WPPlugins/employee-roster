@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8.20
+Stable tag: 2.8.22
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,11 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.22 =
+* Casual staff can no longer request annual or sick leave. Casuals do not accrue paid leave, so those two types are now hidden from the leave request form and rejected if submitted, leaving Personal, Unpaid and Other available. This applies on both the admin screens and the front-end leave page, and a manager cannot switch a casual employee's existing request over to annual or sick either.
+* Full-time and part-time staff are unaffected and can still request every leave type as before. Supervisors with no employment type set on their record are treated as full-time rather than casual, so their leave requests keep working.
+* Removed the "Made with ☕ by thealiflab" credit from the plugin's admin footer. The Support, Docs and Free Plugin links are unchanged.
 
 = 2.8.20 =
 * The Upgrade page now opens with a straightforward "Choose a Plan" action, and the note beneath it explains that you can upgrade or change plans at any time.

@@ -48,6 +48,7 @@ class EMPR_Public {
                 'isManager' => EMPR_Roles::is_manager(),
                 'isAdmin'   => EMPR_Roles::is_admin(),
                 'pay_rate'  => (float) get_user_meta( get_current_user_id(), 'empr_pay_rate', true ),
+                'jobType'   => EMPR_Roles::job_type(),
             ),
             'settings' => EMPR_Settings::for_js(),
         );
