@@ -151,7 +151,9 @@ class EMPR_REST_API {
 
     /* ── Staff ── */
     public static function staff_index() {
-        $users  = get_users( array( 'role__in' => array( 'emr_employee', 'emr_manager', 'administrator' ) ) );
+        // Mirrors the AJAX get_staff() surface: deactivated staff excluded, and
+        // administrators included only when they are opted in to the roster.
+        $users  = EMPR_Settings::get_roster_users();
         $result = array();
         foreach ( $users as $u ) {
             $result[] = array(
@@ -205,7 +207,7 @@ class EMPR_REST_API {
                 'end'    => $today . ' 23:59:59',
                 'status' => 'published',
             ) ) );
-            $payload['total_staff'] = count( get_users( array( 'role__in' => array( 'emr_employee', 'emr_manager' ) ) ) );
+            $payload['total_staff'] = count( EMPR_Settings::get_roster_users( array( 'fields' => 'ID' ) ) );
         }
 
         return rest_ensure_response( $payload );

@@ -24,6 +24,25 @@
   // Managers and WP admins always see pay when PAY_ON is true.
   let CAN_SEE_PAY = PAY_ON && (USER.isManager || USER.isAdmin);
   let PENALTY_ON = SET.penaltyRateEnabled === true;
+
+  // Effective tax percentage for one staff-shaped record. An employee's individual
+  // rate wins when the policy is on and they have one; everyone else falls back to
+  // the site-wide rate. `=== true` because builds without the feature drop the key
+  // from for_js() entirely, and an absent key must read as OFF.
+  function effTaxPct(u) {
+    // An override that is switched on wins even at 0% — a tax-exempt employee is
+    // exactly why the flag is stored separately from the rate.
+    if (SET.individualTaxEnabled === true && u && u.individual_tax) {
+      return Number(u.tax_rate) || 0;
+    }
+    return Number(SET.taxRate) || 0;
+  }
+
+  // Effective tax percentage for the *current* viewer, from the localized user object.
+  function ownTaxPct() {
+    return effTaxPct(USER);
+  }
+
   let SAT_RATE   = typeof SET.saturdayRate === 'number' ? SET.saturdayRate : 25;
   let SUN_RATE   = typeof SET.sundayRate   === 'number' ? SET.sundayRate   : 50;
   const PENDING_COUNT   = Number(W.pendingRequestsCount   !== undefined ? W.pendingRequestsCount   : 0);
@@ -781,12 +800,14 @@
       spin(el);
       try {
         const range = getRange();
-        let allShifts, staff, leave, openShifts;
-        [allShifts, staff, leave, openShifts, allAvail] = await Promise.all([
+        let allShifts, allStaff, leave, openShifts;
+        [allShifts, allStaff, leave, openShifts, allAvail] = await Promise.all([
           // Core: shifts are required — let this propagate if it fails.
           http(`/shifts?start=${fmtD(range.start)}%2000%3A00%3A00&end=${fmtD(range.end)}%2023%3A59%3A59&status=published`),
           // Staff list: required for manager assignment UI; fall back to empty on error.
-          CAN_VIEW_ALL ? http('/staff').catch(() => []) : Promise.resolve([]),
+          // Deactivated staff come along so past cells can still name them; they are
+          // split out immediately below and never reach the assignment UI.
+          CAN_VIEW_ALL ? http('/staff?include_deactivated=1').catch(() => []) : Promise.resolve([]),
           // Leave: supplementary overlay; optional-seam fetch, else empty.
           rosterLeaveFetch(range, fmtD),
           // Open shifts: optional-seam fetch, else empty.
@@ -794,6 +815,11 @@
           // Availability hints: purely advisory; never block the roster.
           CAN_VIEW_ALL ? http('/availability/all').catch(() => []) : Promise.resolve([]),
         ]);
+
+        // `staff` keeps meaning "assignable staff" so every downstream consumer —
+        // skill filter, assignment picker, detail modals, pay map — is unchanged.
+        const staff        = (allStaff || []).filter(u => !u.deactivated);
+        const inactiveList = (allStaff || []).filter(u =>  u.deactivated);
 
         // Build location list from configured locations; fall back to shift data for any unrecognised names
         const configuredLocs = (SET.locations || []).map(l => l.name).filter(Boolean);
@@ -815,8 +841,11 @@
         const filteredStaff = (CAN_VIEW_ALL && skillFilter)
           ? staff.filter(m => (m.skills || []).includes(skillFilter))
           : staff;
+        const filteredInactive = (CAN_VIEW_ALL && skillFilter)
+          ? inactiveList.filter(m => (m.skills || []).includes(skillFilter))
+          : inactiveList;
 
-        viewMode === 'month' ? renderMonth(shifts, filteredStaff, leave, openShifts) : renderRoster(shifts, filteredStaff, leave, openShifts);
+        viewMode === 'month' ? renderMonth(shifts, filteredStaff, leave, openShifts, filteredInactive) : renderRoster(shifts, filteredStaff, leave, openShifts, filteredInactive);
       } catch(e) { el.innerHTML = errBox(e.message); }
     }
 
@@ -913,9 +942,28 @@
     }
 
     // ── Roster grid (Day / Week) ─────────────────────────────────────────────
-    function renderRoster(shifts, staff, leave, openShifts = []) {
+    function renderRoster(shifts, staff, leave, openShifts = [], inactiveList = []) {
       const range    = getRange();
       const leaveIdx = buildLeaveIdx(leave, true); // keyed 'YYYY-MM-DD:userId'
+
+      // Index shifts by 'YYYY-MM-DD:userId'. Built before the row list because the
+      // historical rows for departed staff are derived from it.
+      const idx = {};
+      shifts.forEach(s => {
+        const date = s.start_datetime.slice(0, 10);
+        (s.assigned_ids || '').split(',').filter(Boolean).forEach(uid => {
+          const k = `${date}:${uid}`;
+          (idx[k] = idx[k] || []).push(s);
+        });
+      });
+
+      // 'YYYY-MM-DD' strings compare lexicographically the same way they compare
+      // chronologically, which matches the server's current_time('Y-m-d') cutoff
+      // without any Date arithmetic. A viewer whose browser timezone differs from
+      // the site timezone sees this boundary shift by a day — the same assumption
+      // the rest of the roster already makes.
+      const isPastKey = k => k < todayKey;
+      const inactiveIds = new Set((inactiveList || []).map(u => String(u.id)));
 
       // Employees get a single synthetic row using their own USER context.
       // Roster-wide view: show staff with at least one assigned shift in range,
@@ -933,6 +981,18 @@
       if (CAN_VIEW_ALL) {
         const hasShift = u => shifts.some(s => (s.assigned_ids || '').split(',').filter(Boolean).includes(String(u.id)));
         rows = staff.filter(u => hasShift(u) || leaveUserIds.has(String(u.id)));
+        // Departed staff keep their history readable: a row appears only when this
+        // range holds a past day where they were rostered or on leave. Their today
+        // and future cells are blanked below, so they never read as scheduled.
+        // Pushed before the fallback block so `known` already covers them.
+        (inactiveList || []).forEach(u => {
+          const hasPast = range.days.some(d => {
+            const k = fmtD(d);
+            return isPastKey(k) &&
+              ((idx[`${k}:${u.id}`] || []).length > 0 || (leaveIdx[`${k}:${u.id}`] || []).length > 0);
+          });
+          if (hasPast) rows.push(Object.assign({}, u, { inactive: true }));
+        });
         // Leave for someone missing from the staff list (e.g. an account no longer
         // returned by /staff) still gets a row, mirroring Month view. Skipped while a
         // skill filter is active, since such a row has no skills to filter on.
@@ -941,6 +1001,9 @@
           leaveUserIds.forEach(uid => {
             if (known.has(uid)) return;
             if ((staff || []).some(u => String(u.id) === uid)) return; // filtered out by design
+            // A departed employee reaching here has only today-or-later leave, which
+            // deactivation deletes. Legacy rows must not resurface as a normal row.
+            if (inactiveIds.has(uid)) return;
             const l = leave.find(x => String(x.user_id) === uid);
             rows.push({ id: uid, display_name: (l && l.display_name) || 'Staff member', roles: [], pay_rate: 0 });
             known.add(uid);
@@ -950,9 +1013,11 @@
         rows = [{ id: USER.id, display_name: USER.name, roles: [], pay_rate: USER.pay_rate || 0 }];
       }
 
-      // Build userId→payRate map for daily budget calculation
+      // Build userId→payRate map for daily budget calculation. Departed staff are
+      // included so a past day's budget still costs the shifts they worked; they
+      // hold no today-or-later assignments, so future days are unaffected.
       const staffPayMap = {};
-      (staff || []).forEach(u => { staffPayMap[String(u.id)] = Number(u.pay_rate) || 0; });
+      (staff || []).concat(inactiveList || []).forEach(u => { staffPayMap[String(u.id)] = Number(u.pay_rate) || 0; });
 
       // Index shifts by date for budget calculation (date string → shift[])
       const shiftsByDate = {};
@@ -961,17 +1026,15 @@
         (shiftsByDate[k] = shiftsByDate[k] || []).push(s);
       });
 
-      // Index shifts by 'YYYY-MM-DD:userId'
-      const idx = {};
-      shifts.forEach(s => {
-        const date = s.start_datetime.slice(0, 10);
-        (s.assigned_ids || '').split(',').filter(Boolean).forEach(uid => {
-          const k = `${date}:${uid}`;
-          (idx[k] = idx[k] || []).push(s);
-        });
-      });
-
       const memberHours = uid => shifts
+        .filter(s => (s.assigned_ids || '').split(',').map(Number).includes(Number(uid)))
+        .reduce((sum, s) => sum + shiftDuration(s), 0);
+
+      // Departed staff total only what their row actually shows. Deactivation purges
+      // future shifts, so normally this equals memberHours(); it diverges only on
+      // installs deactivated before that purge existed.
+      const memberHoursPast = uid => shifts
+        .filter(s => isPastKey(s.start_datetime.slice(0, 10)))
         .filter(s => (s.assigned_ids || '').split(',').map(Number).includes(Number(uid)))
         .reduce((sum, s) => sum + shiftDuration(s), 0);
 
@@ -990,7 +1053,7 @@
       // Staff body rows
       const bodyRows = rows.length
         ? rows.map(u => {
-            const totalH        = memberHours(u.id);
+            const totalH        = u.inactive ? memberHoursPast(u.id) : memberHours(u.id);
             const roleLabel     = (u.roles || []).map(r => EMR_ROLE_LABEL[r]).filter(Boolean).join(' · ');
             const totalEarnings = (CAN_SEE_PAY && u.pay_rate && totalH > 0)
               ? totalH * Number(u.pay_rate)
@@ -999,8 +1062,11 @@
             const isOverHours = jobLimit !== null && jobLimit > 0 && totalH > jobLimit;
 
             const cells = range.days.map(d => {
-              const dayShifts = idx[`${fmtD(d)}:${u.id}`] || [];
-              const dayLeave  = leaveIdx[`${fmtD(d)}:${u.id}`] || [];
+              // A departed employee is never rostered from today on, so their cells
+              // are blanked from the boundary forward even if stale rows survive.
+              const hideCell  = u.inactive && !isPastKey(fmtD(d));
+              const dayShifts = hideCell ? [] : (idx[`${fmtD(d)}:${u.id}`] || []);
+              const dayLeave  = hideCell ? [] : (leaveIdx[`${fmtD(d)}:${u.id}`] || []);
               const isToday   = fmtD(d) === todayKey;
               const dayH      = dayShifts.reduce((sum, s) => sum + shiftDuration(s), 0);
               const isEmpty   = !dayShifts.length && !dayLeave.length;
@@ -1033,9 +1099,9 @@
               </td>`;
             }).join('');
 
-            return `<tr class="wpr-roster-row">
+            return `<tr class="wpr-roster-row${u.inactive ? ' wpr-roster-row--inactive' : ''}">
               <td class="wpr-roster-member-cell">
-                <span class="wpr-rmember__name">${u.display_name}</span>
+                <span class="wpr-rmember__name">${u.display_name}</span>${u.inactive ? ' <span class="wpr-inactive-tag">(inactive)</span>' : ''}
                 ${(roleLabel || u.job_type || (CAN_SEE_PAY && u.pay_rate)) ? `<div class="wpr-rmember__meta">${roleLabel ? `<span class="wpr-rmember__role">${roleLabel}</span>` : ''}${u.job_type ? `<span class="wpr-rmember__jt">${JOB_TYPE_LABEL[u.job_type]||u.job_type}</span>` : ''}${(CAN_SEE_PAY && u.pay_rate) ? `<span class="wpr-rmember__rate">$${Number(u.pay_rate).toFixed(2)}/hr</span>` : ''}</div>` : ''}
                 ${(totalH > 0 || totalEarnings !== null) ? `<div class="wpr-rmember__stats">${totalH > 0 ? `<span class="wpr-rmember__hours${isOverHours ? ' wpr-rmember__hours--over' : ''}">${fmtHours(totalH)}${isOverHours ? ' ⚠' : ''}</span>` : ''}${totalEarnings !== null ? `<span class="wpr-rmember__earnings">$${totalEarnings.toFixed(2)}</span>` : ''}</div>` : ''}
                 ${skillBadgesHTML(u.skills)}
@@ -1139,7 +1205,7 @@
     }
 
     // ── Month calendar grid ──────────────────────────────────────────────────
-    function renderMonth(shifts, staff, leave, openShifts = []) {
+    function renderMonth(shifts, staff, leave, openShifts = [], inactiveList = []) {
       const firstOfMonth = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
       const startDow     = (firstOfMonth.getDay() - WEEK_START + 7) % 7;
       const calStart     = new Date(firstOfMonth); calStart.setDate(1 - startDow);
@@ -1154,18 +1220,36 @@
         (byDate[key] = byDate[key] || []).push(s);
       });
 
-      // Build userId→payRate map for daily budget calculation
+      // Build userId→payRate map for daily budget calculation. Departed staff are
+      // included so a past day's budget still costs the shifts they worked; they
+      // hold no today-or-later assignments, so future days are unaffected.
       const staffPayMap = {};
-      (staff || []).forEach(u => { staffPayMap[String(u.id)] = Number(u.pay_rate) || 0; });
+      (staff || []).concat(inactiveList || []).forEach(u => { staffPayMap[String(u.id)] = Number(u.pay_rate) || 0; });
 
       // Leave indexed by date only (month view has no staff rows)
       const leaveByDate = buildLeaveIdx(leave, false);
 
-      // Staff lookup for assigned-names display
+      // Staff lookup for assigned-names display. Departed staff are included so a
+      // historical shift resolves to a name instead of silently reading "Unassigned";
+      // whether that name is actually shown is decided per cell, by date.
       const staffById = {};
-      (staff || []).forEach(u => { staffById[String(u.id)] = u.display_name; });
+      (staff || []).concat(inactiveList || []).forEach(u => { staffById[String(u.id)] = u.display_name; });
+      const inactiveIds = new Set((inactiveList || []).map(u => String(u.id)));
       // Employees don't receive the staff list — seed with own user so ID lookups resolve
       if (!CAN_VIEW_ALL) staffById[String(USER.id)] = USER.name;
+
+      // See renderRoster: ISO date strings order chronologically, matching the
+      // server's current_time('Y-m-d') cutoff.
+      const isPastKey = k => k < todayKey;
+
+      // Renders up to two assignee names, tagging departed staff. `html` false
+      // yields the plain-text form used inside title attributes.
+      const assigneeLine = (list, html) => {
+        const shown = list.slice(0, 2).map(n => n.inactive
+          ? (html ? `${n.name} <span class="wpr-inactive-tag">(inactive)</span>` : `${n.name} (inactive)`)
+          : n.name).join(', ');
+        return shown + (list.length > 2 ? ` +${list.length - 2} more` : '');
+      };
 
       // Open shifts indexed by date (for viewers who do not manage the roster)
       const openByDate = {};
@@ -1202,11 +1286,20 @@
                     <div class="wpr-cal-cell__shifts">
                       ${dayShifts.map(s => {
                         const ids      = s.assigned_ids ? s.assigned_ids.split(',').filter(Boolean) : [];
-                        const names    = ids.map(id => staffById[id]).filter(Boolean);
+                        // Departed staff are named on past days only. On today and
+                        // later they drop out, so a shift left with none reads
+                        // "Unassigned" exactly as before.
+                        const names    = ids.map(id => {
+                          const nm = staffById[id];
+                          if (!nm) return null;
+                          if (inactiveIds.has(id)) return isPastKey(key) ? { name: nm, inactive: true } : null;
+                          return { name: nm, inactive: false };
+                        }).filter(Boolean);
                         const staffLine = USER.isManager
-                          ? (names.length
-                              ? names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2} more` : '')
-                              : 'Unassigned')
+                          ? (names.length ? assigneeLine(names, false) : 'Unassigned')
+                          : '';
+                        const staffLineHTML = USER.isManager
+                          ? (names.length ? assigneeLine(names, true) : 'Unassigned')
                           : '';
                         const sc3 = shiftColor(s.location, s.department);
                         return `<button class="wpr-roster-shift" style="--sc:${sc3}" data-shift-id="${s.id}"
@@ -1216,13 +1309,14 @@
                           ${s.location ? `<span class="wpr-rshift__loc" style="color:${sc3}">📍 ${s.location}</span>` : ''}
                           <span class="wpr-rshift__dur">${fmtHours(shiftDuration(s))}</span>
                           ${jobSheetClip(s)}
-                          ${staffLine ? `<span class="wpr-rshift__dept">${staffLine}</span>` : ''}
+                          ${staffLineHTML ? `<span class="wpr-rshift__dept">${staffLineHTML}</span>` : ''}
                         </button>`;
                       }).join('')}
-                      ${dayLeave.map(l => {
+                      ${dayLeave.filter(l => !inactiveIds.has(String(l.user_id)) || isPastKey(key)).map(l => {
+                        const leaveInactive = inactiveIds.has(String(l.user_id));
                         const leaveTitle = `${LEAVE_TYPE[l.leave_type]||l.leave_type}${l.reason?' — '+l.reason:''}`;
                         const inner = `<span class="wpr-rleave__type">${LEAVE_TYPE[l.leave_type]||l.leave_type}</span>
-                          ${USER.isManager ? `<span class="wpr-rleave__name">${l.display_name}</span>` : ''}
+                          ${USER.isManager ? `<span class="wpr-rleave__name">${l.display_name}${leaveInactive ? ' <span class="wpr-inactive-tag">(inactive)</span>' : ''}</span>` : ''}
                           ${l.reason ? `<span class="wpr-rleave__reason">${l.reason}</span>` : ''}`;
                         return USER.isManager
                           ? `<button class="wpr-roster-leave" data-leave-id="${l.id}" title="${leaveTitle}">${inner}</button>`
@@ -2236,7 +2330,7 @@
         ${staffSkillsEditor('st-skills', user.skills || [])}
         <div class="wpr-modal-section-divider wpr-modal-section-divider--danger">Danger Zone</div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.25rem 0">
-          <p style="margin:0;font-size:var(--wpr-text-sm);color:var(--wpr-muted);line-height:var(--wpr-lh-base)">Deactivating this staff member will revoke their front-end access and remove them from the staff list and shift assignments. All historical data is preserved.</p>
+          <p style="margin:0;font-size:var(--wpr-text-sm);color:var(--wpr-muted);line-height:var(--wpr-lh-base)">Deactivating this staff member revokes their front-end access and removes them from the staff list and shift assignments. Their scheduled shifts from today onward, and any approved leave not yet finished, are <strong>permanently deleted</strong>. Past shifts and timesheets are kept.</p>
           <button class="wpr-btn wpr-btn--ghost wpr-btn--sm" id="st-deactivate" style="white-space:nowrap;flex-shrink:0;border-color:var(--wpr-red);color:var(--wpr-red)">Deactivate</button>
         </div>`,
       actions: [
@@ -2267,7 +2361,9 @@
       modal({
         title: 'Deactivate ' + user.display_name + '?',
         size:  'sm',
-        body: `<p style="margin:0">This will revoke their front-end access and remove them from the staff list and shift assignments. Any pending leave or swap requests will be cancelled. Historical data is preserved.</p>`,
+        body: `<p style="margin:0">This revokes their front-end access and removes them from the staff list and shift assignments.</p>
+               <p style="margin:.5rem 0 0"><strong>Permanently deleted:</strong> every shift scheduled from today onward, and any approved leave that has not yet finished — including a leave block already under way. Leave balances are credited back. Pending leave and swap requests are cancelled.</p>
+               <p style="margin:.5rem 0 0"><strong>Kept:</strong> past shifts, timesheets and clock records, so reporting and audit history stay intact. This cannot be undone by reactivating them.</p>`,
         actions: [
           { id:'cancel',  label:'Cancel',     cls:'wpr-btn--ghost',  fn: ov => ov.remove() },
           { id:'confirm', label:'Deactivate', cls:'wpr-btn--danger', fn: async (confirmOv) => {
@@ -2334,10 +2430,19 @@
     let anchor        = new Date();
     let selectedIds   = new Set();
     let payRateVisible = false;
+    // Off by default so period totals reflect the current payroll roster. Not
+    // persisted, matching payRateVisible and periodType.
+    let includeInactive = false;
     // Tax columns mirror the convention used in detail modals & exports:
     // shown only when pay is visible AND tax is enabled with a non-zero rate.
-    const taxEnabled = CAN_SEE_PAY && SET.taxEnabled && (Number(SET.taxRate) || 0) > 0;
+    // With individual rates in play the site-wide rate may legitimately be 0
+    // while employees still carry their own, so the policy alone also qualifies.
+    const taxEnabled = CAN_SEE_PAY && SET.taxEnabled &&
+      ((Number(SET.taxRate) || 0) > 0 || SET.individualTaxEnabled === true);
     const taxPct     = taxEnabled ? Number(SET.taxRate) : 0;
+    // Rates vary per employee once the policy is on, so the header cannot carry
+    // a single percentage — each row prints its own beside the amount instead.
+    const taxHdr     = SET.individualTaxEnabled === true ? 'Tax Amount' : `Tax Amount (${taxPct}%)`;
 
     function applyPayRateVisibility() {
       el.querySelectorAll('.wpr-ts-pay-col').forEach(function(c) {
@@ -2386,7 +2491,7 @@
       spin(el);
       try {
         const range  = getRange();
-        const staff  = await http(`/timesheets?start=${range.start}&end=${range.end}`);
+        const staff  = await http(`/timesheets?start=${range.start}&end=${range.end}${includeInactive ? '&include_deactivated=1' : ''}`);
         render(staff, range);
       } catch(e) { el.innerHTML = errBox(e.message); }
     }
@@ -2418,6 +2523,12 @@
                 <button class="wpr-ts-nav-btn" data-dir="1">›</button>
               </div>
             </div>
+            <div class="wpr-ts-toolbar-right">
+              <label class="wpr-ts-inc-inactive" title="Show staff who have been deactivated, using their preserved history">
+                <input type="checkbox" id="wpr-ts-inc-inactive"${includeInactive ? ' checked' : ''}>
+                <span>Include deactivated staff</span>
+              </label>
+            </div>
           </div>
 
           ${staff.length ? `
@@ -2436,21 +2547,24 @@
                   const leaveDays = u.leave_days || 0;       // all approved leave types
                   const leaveH    = u.paid_leave_hours || 0; // paid types only — feeds earnings
                   const totalH    = u.total_hours + leaveH;
+                  const uPct    = effTaxPct(u);
                   const gross   = (CAN_SEE_PAY && u.pay_rate > 0 && totalH > 0) ? (u.pay_rate * totalH) : null;
-                  const tax     = (gross !== null && taxEnabled) ? gross * (taxPct / 100) : null;
-                  const net     = (gross !== null && taxEnabled) ? (gross - tax) : null;
+                  const tax     = (gross !== null && taxEnabled) ? gross * (uPct / 100) : null;
+                  const net     = tax !== null ? (gross - tax) : null;
                   const muted   = '<span class="wpr-c-muted">—</span>';
                   const grossCell = gross !== null ? `<strong class="wpr-c-green">$${gross.toFixed(2)}</strong>` : muted;
-                  const taxCell   = tax   !== null ? `$${tax.toFixed(2)}` : muted;
+                  const taxCell   = tax !== null
+                    ? `$${tax.toFixed(2)}${SET.individualTaxEnabled === true ? ` <span class="wpr-c-muted">(${uPct}%)</span>` : ''}`
+                    : muted;
                   const netCell   = net   !== null ? `<strong class="wpr-c-green">$${net.toFixed(2)}</strong>` : muted;
                   return `<tr>
                     <td><input type="checkbox" class="wpr-ts-check" value="${u.user_id}" ${selectedIds.has(u.user_id)?'checked':''}></td>
-                    <td><strong>${u.display_name}</strong></td>
+                    <td><strong>${u.display_name}</strong>${u.deactivated ? ' <span class="wpr-inactive-tag">(inactive)</span>' : ''}</td>
                     <td>${staffRoleBadge(u.roles)}</td>
                     <td>${u.total_hours > 0 ? `${u.total_hours.toFixed(2)}<span class="wpr-c-muted">h</span>` : '<span class="wpr-c-muted">—</span>'}</td>
                     ${timesheetLeaveCell(u)}
                     <td>
-                      <button class="wpr-btn wpr-btn--ghost wpr-btn--xs" data-view-ts="${u.user_id}" data-ts-name="${u.display_name}" data-ts-roles='${JSON.stringify(u.roles)}' data-ts-pay="${CAN_SEE_PAY ? (u.pay_rate||0) : 0}">Details →</button>
+                      <button class="wpr-btn wpr-btn--ghost wpr-btn--xs" data-view-ts="${u.user_id}" data-ts-name="${u.display_name}" data-ts-roles='${JSON.stringify(u.roles)}' data-ts-pay="${CAN_SEE_PAY ? (u.pay_rate||0) : 0}" data-ts-tax="${uPct}">Details →</button>
                     </td>
                   </tr>`;
                 }).join('')}
@@ -2469,6 +2583,13 @@
       }));
       // Navigation
       el.querySelectorAll('.wpr-ts-nav-btn').forEach(b => b.addEventListener('click', () => navigate(parseInt(b.dataset.dir))));
+      // Include deactivated staff — refetches, since the filter is applied server-side.
+      el.querySelector('#wpr-ts-inc-inactive')?.addEventListener('change', e => {
+        includeInactive = e.target.checked;
+        // Rows about to disappear must not stay selected for an export.
+        if (!includeInactive) selectedIds.clear();
+        load();
+      });
       // Select-all checkbox
       el.querySelector('#wpr-ts-check-all')?.addEventListener('change', e => {
         el.querySelectorAll('.wpr-ts-check').forEach(cb => {
@@ -2497,7 +2618,8 @@
         const name    = b.dataset.tsName;
         const roles   = JSON.parse(b.dataset.tsRoles || '[]');
         const payRate = parseFloat(b.dataset.tsPay) || 0;
-        viewTimesheetDetail(el, uid, name, roles, payRate, getRange(), () => viewTimesheets(el));
+        const uTaxPct = parseFloat(b.dataset.tsTax) || 0;
+        viewTimesheetDetail(el, uid, name, roles, payRate, uTaxPct, getRange(), () => viewTimesheets(el));
       }));
       // Pay rate toggle
       el.querySelector('#wpr-ts-toggle-pay')?.addEventListener('click', () => {
@@ -2514,8 +2636,8 @@
     spin(el);
     const uid        = USER.id;
     const payRate    = PAY_ON ? (USER.pay_rate || 0) : 0;
+    const taxPct     = ownTaxPct();
     const taxEnabled = PAY_ON && SET.taxEnabled && payRate > 0;
-    const taxPct     = taxEnabled ? (SET.taxRate || 0) : 0;
     let periodType = 'week';
     let anchor     = new Date();
     let gran       = 'weekly';
@@ -2865,10 +2987,12 @@
     await load();
   }
 
-  async function viewTimesheetDetail(el, userId, userName, userRoles, payRate, range, onBack) {
+  async function viewTimesheetDetail(el, userId, userName, userRoles, payRate, userTaxPct, range, onBack) {
     spin(el);
+    // userTaxPct is already resolved by the caller via effTaxPct(), so it is
+    // either this employee's individual rate or the site-wide fallback.
+    const taxPct      = Number(userTaxPct) || 0;
     const taxEnabled  = PAY_ON && SET.taxEnabled && payRate > 0;
-    const taxPct      = taxEnabled ? (SET.taxRate || 0) : 0;
     const periodDays  = (new Date(range.end) - new Date(range.start)) / 86400000 + 1;
     let gran = periodDays > 60 ? 'monthly' : 'weekly';
 

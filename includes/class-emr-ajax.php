@@ -393,7 +393,16 @@ class EMPR_Ajax {
         $end   = ! empty( $_GET['end'] )   ? sanitize_text_field( $_GET['end'] )   : null;
 
         $shift_mode    = EMPR_Settings::get( 'allow_self_clock', '1' ) !== '1';
-        $users         = EMPR_Settings::get_roster_users();
+
+        // Deactivated staff are omitted by default so the period totals match the
+        // current payroll roster; opting in exposes their preserved history.
+        $include_deactivated = ! empty( $_GET['include_deactivated'] );
+        $users         = EMPR_Settings::get_roster_users(
+            $include_deactivated ? array( 'include_deactivated' => true ) : array()
+        );
+        $deactivated_set = $include_deactivated
+            ? array_flip( EMPR_Settings::deactivated_user_ids() )
+            : array();
 
         $result = array();
         foreach ( $users as $user ) {
@@ -422,6 +431,7 @@ class EMPR_Ajax {
             $result[] = array(
                 'user_id'          => $user->ID,
                 'display_name'     => $user->display_name,
+                'deactivated'      => isset( $deactivated_set[ (int) $user->ID ] ),
                 'roles'            => $user->roles,
                 'session_count'    => count( $sessions ),
                 'total_hours'      => round( $total_secs / 3600, 2 ),
@@ -429,6 +439,8 @@ class EMPR_Ajax {
                 'paid_leave_days'  => $leave['paid'],                                        // annual/sick — pay basis
                 'paid_leave_hours' => round( $leave['paid'] * self::LEAVE_HOURS_PER_DAY, 2 ), // feeds earnings
                 'pay_rate'         => (float) get_user_meta( $user->ID, 'empr_pay_rate', true ),
+                'individual_tax'   => $hide_pay ? false : ( get_user_meta( $user->ID, 'empr_individual_tax', true ) === '1' ),
+                'tax_rate'         => $hide_pay ? null : (float) get_user_meta( $user->ID, 'empr_tax_rate', true ),
             );
         }
 
@@ -578,6 +590,8 @@ class EMPR_Ajax {
             'roles'        => self::display_roles( $user ),
             'is_wp_admin'  => user_can( $uid, 'manage_options' ),
             'pay_rate'     => (float) get_user_meta( $uid, 'empr_pay_rate', true ),
+            'individual_tax' => ( get_user_meta( $uid, 'empr_individual_tax', true ) === '1' ),
+            'tax_rate'     => (float) get_user_meta( $uid, 'empr_tax_rate', true ),
             'job_type'     => self::get_user_job_type( $uid ),
             'skills'       => self::get_user_skills( $uid ),
         ) );
@@ -669,12 +683,23 @@ class EMPR_Ajax {
 
     public static function get_staff() {
         self::verify_can_view();
-        $users  = EMPR_Settings::get_roster_users();
+        // Opt-in only. The roster grid asks for deactivated staff so it can label
+        // their historical shifts; every other consumer (assignment pickers above
+        // all) keeps the default active-only list.
+        $include_deactivated = ! empty( $_GET['include_deactivated'] );
+        $users  = EMPR_Settings::get_roster_users(
+            $include_deactivated ? array( 'include_deactivated' => true ) : array()
+        );
+        $deactivated_set = $include_deactivated
+            ? array_flip( EMPR_Settings::deactivated_user_ids() )
+            : array();
         $result = array();
         foreach ( $users as $u ) {
             $is_wp_admin = user_can( $u->ID, 'manage_options' );
             $entry = array(
                 'id'           => $u->ID,
+                // Always emitted so the client never has to test for undefined.
+                'deactivated'  => isset( $deactivated_set[ (int) $u->ID ] ),
                 'first_name'   => get_user_meta( $u->ID, 'first_name', true ),
                 'last_name'    => get_user_meta( $u->ID, 'last_name',  true ),
                 'display_name' => $u->display_name,
@@ -682,6 +707,8 @@ class EMPR_Ajax {
                 'roles'        => self::display_roles( $u ),
                 'is_wp_admin'  => $is_wp_admin,
                 'pay_rate'     => (float) get_user_meta( $u->ID, 'empr_pay_rate', true ),
+                'individual_tax' => $hide_pay ? false : ( get_user_meta( $u->ID, 'empr_individual_tax', true ) === '1' ),
+                'tax_rate'     => $hide_pay ? null : (float) get_user_meta( $u->ID, 'empr_tax_rate', true ),
                 'job_type'     => self::get_user_job_type( $u->ID ),
                 'skills'       => self::get_user_skills( $u->ID ),
             );
@@ -829,31 +856,80 @@ class EMPR_Ajax {
             $user_id, $user_id
         ) );
 
+        // Delete approved leave that has not fully elapsed. A request already in
+        // progress goes in full, so the leave balance is credited back for its
+        // whole original span — not just the unused tail.
+        //
+        // Raw $wpdb throughout: EMPR_Leave::delete() and EMPR_LeaveBalance do not
+        // exist in the free build, and deactivation is a free-tier action.
+        $today_date = current_time( 'Y-m-d' );
+        $leave_rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, leave_type, start_date, end_date
+               FROM {$wpdb->prefix}emr_leave
+              WHERE user_id = %d AND status = 'approved' AND end_date >= %s",
+            $user_id, $today_date
+        ) );
+        foreach ( $leave_rows as $lr ) {
+            // Restore before delete, mirroring delete_leave(). The seam is absent
+            // in the free build, which has no leave balances to restore.
+            if ( method_exists( __CLASS__, 'restore_leave_balance_row' ) ) {
+                self::restore_leave_balance_row( $user_id, $lr );
+            }
+            $wpdb->delete( EMPR_DB::table( 'leave' ), array( 'id' => (int) $lr->id ), array( '%d' ) );
+        }
+
         // Delete all today + future shifts for the deactivated user.
         // Shifts shared with other active staff only lose this user's assignment row;
-        // shifts where this user is the sole assignee are deleted entirely.
-        $today         = current_time( 'Y-m-d' ) . ' 00:00:00';
+        // direct shifts where this user is the sole assignee are deleted entirely.
+        // Open shifts are never deleted — the slot belongs to the roster, not to the
+        // person, and deleting one would also discard other staff's pending requests.
+        $today         = $today_date . ' 00:00:00';
         $ta            = EMPR_DB::table( 'assignments' );
-        $future_shifts = $wpdb->get_col( $wpdb->prepare(
-            "SELECT a.shift_id FROM {$wpdb->prefix}emr_assignments a
+        $future_shifts = $wpdb->get_results( $wpdb->prepare(
+            "SELECT a.shift_id, s.assignment_type FROM {$wpdb->prefix}emr_assignments a
              INNER JOIN {$wpdb->prefix}emr_shifts s ON s.id = a.shift_id
              WHERE a.user_id = %d AND a.status = 'confirmed'
                AND s.status != 'archived'
                AND s.start_datetime >= %s",
             $user_id, $today
         ) );
-        foreach ( $future_shifts as $shift_id ) {
-            $shift_id    = (int) $shift_id;
+        foreach ( $future_shifts as $row ) {
+            $shift_id    = (int) $row->shift_id;
             $other_count = (int) $wpdb->get_var( $wpdb->prepare(
                 "SELECT COUNT(*) FROM {$wpdb->prefix}emr_assignments WHERE shift_id = %d AND status = 'confirmed' AND user_id != %d",
                 $shift_id, $user_id
             ) );
-            if ( $other_count === 0 ) {
+            if ( $other_count === 0 && $row->assignment_type === 'direct' ) {
                 EMPR_Shifts::delete( $shift_id );
             } else {
                 $wpdb->delete( $ta, array( 'shift_id' => $shift_id, 'user_id' => $user_id ), array( '%d', '%d' ) );
             }
         }
+
+        // Drop the user's own pending/declined requests on today + future shifts.
+        // Left behind they keep surfacing on the manager Requests page, which joins
+        // wp_users with no deactivated filter.
+        $wpdb->query( $wpdb->prepare(
+            "DELETE a FROM {$wpdb->prefix}emr_assignments a
+             INNER JOIN {$wpdb->prefix}emr_shifts s ON s.id = a.shift_id
+             WHERE a.user_id = %d AND a.status <> 'confirmed' AND s.start_datetime >= %s",
+            $user_id, $today
+        ) );
+
+        // Swap requests orphaned by the shift deletions above. EMPR_SwapRequests::query()
+        // inner-joins shifts, so these are invisible in every listing but still counted.
+        // Scoped to this user to keep the handler's blast radius bounded.
+        $wpdb->query( $wpdb->prepare(
+            "DELETE sr FROM {$wpdb->prefix}emr_swap_requests sr
+             LEFT JOIN {$wpdb->prefix}emr_shifts s ON s.id = sr.requester_shift_id
+             WHERE s.id IS NULL AND (sr.requester_id = %d OR sr.target_user_id = %d)",
+            $user_id, $user_id
+        ) );
+
+        // wp_emr_attendance is deliberately untouched — deleting clock records would
+        // destroy the timesheet history this feature exists to preserve. Rows only
+        // exist for shifts that already started, and shift_id is nullable, so a row
+        // pointing at a just-deleted shift is harmless.
 
         self::ok( array( 'message' => __( 'Staff member deactivated.', 'employee-roster' ) ) );
     }

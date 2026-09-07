@@ -71,6 +71,7 @@ class EMPR_Deactivator {
             'empr_admin_include_self', 'empr_admin_include_all',
             'empr_public_roster_shortcode',
             'empr_payroll_enabled', 'empr_tax_enabled', 'empr_tax_rate',
+            'empr_individual_tax_enabled',
             'empr_daily_budget_enabled', 'empr_daily_budget',
             'empr_daily_budget_per_day_enabled',
             'empr_daily_budget_mon', 'empr_daily_budget_tue', 'empr_daily_budget_wed',

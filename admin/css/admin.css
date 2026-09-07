@@ -1713,6 +1713,31 @@ button.wpr-roster-leave:hover { background: color-mix(in srgb, var(--wpr-green) 
 .wpr-c-green { color: var(--wpr-green); }
 .wpr-c-brand { color: var(--wpr-brand); }
 .wpr-c-muted { color: var(--wpr-muted); }
+
+/* Marks a deactivated employee wherever their preserved history is shown:
+   past roster and month cells, timesheets and analytics. Text only — it adds no
+   layout, so shared/css/responsive.css needs no companion rule. */
+.wpr-inactive-tag {
+  font-size:   var(--wpr-text-xs);
+  font-weight: var(--wpr-fw-medium);
+  font-style:  italic;
+  color:       var(--wpr-muted);
+  white-space: nowrap;
+}
+.wpr-roster-row--inactive .wpr-rmember__name { color: var(--wpr-muted); }
+
+/* Timesheets "Include deactivated staff" toggle. Lives in .wpr-ts-toolbar-right,
+   which is already a wrapping flex row. */
+.wpr-ts-inc-inactive {
+  display:     inline-flex;
+  align-items: center;
+  gap:         .375rem;
+  font-size:   var(--wpr-text-sm);
+  color:       var(--wpr-muted);
+  cursor:      pointer;
+  user-select: none;
+}
+.wpr-ts-inc-inactive input { margin: 0; cursor: pointer; }
 .wpr-fw-7    { font-weight: var(--wpr-fw-bold); }
 
 /* ── ERROR BOX ────────────────────────────────────────── */

@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8.22
+Stable tag: 2.8.24
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,12 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.24 =
+* Staff members can now be given their own tax rate instead of everyone sharing the one site-wide percentage. Turn on "Allow a per-employee tax rate" under EmpRoster > Settings > Payroll > Taxation, then tick "Use an individual tax rate" on a staff member and enter their percentage. Anyone you do not set a rate for keeps using the flat rate, so existing sites carry on exactly as before.
+* The individual rate is used everywhere earnings are worked out: the timesheet list, an employee’s own timesheet, the per-employee detail view, and all three CSV exports. Where rates can differ between people the timesheet column heading drops its fixed percentage and each row shows the rate it used beside the amount, and the earnings export gains a Tax Rate (%) column so the figures can be checked.
+* Setting someone to 0% is treated as a deliberate tax-exempt rate rather than as "no rate set", so they are not quietly moved back onto the site-wide percentage.
+* The whole feature is hidden unless you switch it on. With the policy off, no extra fields appear when adding or editing staff, and switching income tax off still removes every tax column as it always did.
 
 = 2.8.22 =
 * Casual staff can no longer request annual or sick leave. Casuals do not accrue paid leave, so those two types are now hidden from the leave request form and rejected if submitted, leaving Personal, Unpaid and Other available. This applies on both the admin screens and the front-end leave page, and a manager cannot switch a casual employee's existing request over to annual or sick either.

@@ -91,15 +91,27 @@ class EMPR_Settings {
      * Drop-in replacement for get_users() for roster staff lists.
      * Handles both admin-inclusion modes transparently.
      *
+     * Deactivated staff are excluded unless 'include_deactivated' => true is
+     * passed. That flag is consumed here and never reaches get_users().
+     *
+     * Known residual: the opted-in administrator merge below runs a second,
+     * unfiltered get_users(), so a deactivated opted-in admin would still be
+     * merged in. Harmless today — administrators cannot be deactivated
+     * (blocked in EMPR_Ajax::deactivate_staff()).
+     *
      * @param array $args  Same args as get_users(); do NOT pass role__in.
      */
     public static function get_roster_users( $args = array() ) {
-        if ( ! isset( $args['meta_query'] ) ) {
-            $args['meta_query'] = array(
-                'relation' => 'OR',
-                array( 'key' => 'empr_deactivated', 'compare' => 'NOT EXISTS' ),
-                array( 'key' => 'empr_deactivated', 'value'   => '1', 'compare' => '!=' ),
-            );
+        $include_deactivated = ! empty( $args['include_deactivated'] );
+        unset( $args['include_deactivated'] ); // not a get_users() arg
+
+        if ( ! $include_deactivated ) {
+            // AND-combined rather than skipped when the caller supplies its own
+            // meta_query: an unrelated filter must never silently re-admit
+            // deactivated staff to a roster list.
+            $args['meta_query'] = isset( $args['meta_query'] )
+                ? array( 'relation' => 'AND', $args['meta_query'], self::deactivated_meta_query() )
+                : self::deactivated_meta_query();
         }
         $args['role__in'] = self::roster_role_in();
         $users            = get_users( $args );
@@ -122,6 +134,35 @@ class EMPR_Settings {
         $extra_args = array( 'include' => $missing_ids );
         if ( isset( $args['fields'] ) ) $extra_args['fields'] = $args['fields'];
         return array_merge( $users, get_users( $extra_args ) );
+    }
+
+    /**
+     * The meta_query clause that excludes deactivated staff: users carrying no
+     * empr_deactivated meta at all, or a value other than '1'.
+     */
+    private static function deactivated_meta_query() {
+        return array(
+            'relation' => 'OR',
+            array( 'key' => 'empr_deactivated', 'compare' => 'NOT EXISTS' ),
+            array( 'key' => 'empr_deactivated', 'value'   => '1', 'compare' => '!=' ),
+        );
+    }
+
+    /**
+     * IDs of every deactivated user, as ints. Memoised because several callers
+     * may run in one request (staff list, timesheets, analytics, copy roster).
+     */
+    public static function deactivated_user_ids() {
+        static $ids = null;
+        if ( $ids !== null ) return $ids;
+        $users = get_users( array(
+            'fields'     => 'ID',
+            'meta_key'   => 'empr_deactivated',
+            'meta_value' => '1',
+            'number'     => -1,
+        ) );
+        $ids = array_map( 'intval', (array) $users );
+        return $ids;
     }
 
     public static function for_js() {
