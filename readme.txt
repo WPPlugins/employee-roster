@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8.24
+Stable tag: 2.8.25
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,11 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.25 =
+* Fixed the approved-leave check refusing the wrong shifts on sites whose timezone is ahead of UTC, such as Australia. A shift on the day before someone's leave was refused whenever it ended in the afternoon (from 2:00 PM on a Sydney site in winter), even though it did not touch the leave, while a shift starting that late on the last day of the leave was let through.
+* Sites behind UTC, such as the Americas, had the reverse problem: very early shifts on the first day of leave could be saved, and early-morning shifts on the day after the leave were refused.
+* The check now compares the calendar dates exactly as they were entered, so the result no longer depends on the site's timezone. The fix applies everywhere leave is checked: creating and editing shifts, assigning staff, and approving shift swaps and open-shift requests. Sites set to UTC see no change.
 
 = 2.8.24 =
 * Staff members can now be given their own tax rate instead of everyone sharing the one site-wide percentage. Turn on "Allow a per-employee tax rate" under EmpRoster > Settings > Payroll > Taxation, then tick "Use an individual tax rate" on a staff member and enter their percentage. Anyone you do not set a rate for keeps using the flat rate, so existing sites carry on exactly as before.

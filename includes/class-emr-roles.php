@@ -52,6 +52,25 @@ class EMPR_Roles {
     }
 
     /**
+     * Calendar date (Y-m-d) of a site-local datetime string, e.g. a shift's
+     * start_datetime: "2026-09-15 15:00:00" → "2026-09-15".
+     *
+     * Shift datetimes are stored as site-local wall-clock text with no timezone.
+     * Never derive the date with wp_date( 'Y-m-d', strtotime( $datetime ) ):
+     * WordPress runs PHP in UTC, so strtotime() reads the site-local string as if
+     * it were UTC, and wp_date() then converts that instant into the site timezone
+     * a second time. On a UTC+10 site every time from 2:00 PM rolls into the next
+     * day; on a UTC−5 site every time before 5:00 AM rolls back a day. The date is
+     * already the first ten characters, so take it directly — no conversion at all.
+     *
+     * @param string $datetime_string Y-m-d or Y-m-d H:i:s (zero-padded, site-local).
+     * @return string Y-m-d
+     */
+    public static function local_date( $datetime_string ) {
+        return substr( (string) $datetime_string, 0, 10 );
+    }
+
+    /**
      * Resolve a user's job type, defaulting to 'fulltime' for managers and
      * supervisors and 'casual' for everyone else. Mirrors the default rule in
      * EMPR_LeaveBalance::job_type() — supervisors are salaried staff and must

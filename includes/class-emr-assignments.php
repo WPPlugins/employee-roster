@@ -29,16 +29,17 @@ class EMPR_Assignments {
      * so the "already on approved leave" rule stays consistent everywhere.
      *
      * @param int    $user_id
-     * @param string $start_date Y-m-d (or any strtotime-parsable date)
-     * @param string $end_date   Y-m-d (or any strtotime-parsable date)
+     * @param string $start_date Y-m-d or site-local Y-m-d H:i:s
+     * @param string $end_date   Y-m-d or site-local Y-m-d H:i:s
      * @return true|WP_Error
      */
     public static function leave_conflict( $user_id, $start_date, $end_date ) {
         global $wpdb;
 
-        // Normalize to date portions only.
-        $start_date = wp_date( 'Y-m-d', strtotime( $start_date ) );
-        $end_date   = wp_date( 'Y-m-d', strtotime( $end_date ) );
+        // Normalize to date portions only. See EMPR_Roles::local_date() for why this
+        // must not go through strtotime() + wp_date().
+        $start_date = EMPR_Roles::local_date( $start_date );
+        $end_date   = EMPR_Roles::local_date( $end_date );
 
         $leave = $wpdb->get_row( $wpdb->prepare(
             "SELECT id, leave_type, start_date, end_date
