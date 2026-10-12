@@ -96,6 +96,39 @@ class EMPR_Ajax {
         return $raw ? (array) json_decode( $raw, true ) : array();
     }
 
+    /** Unslashed, sanitized $_GET string, or null when absent/empty. */
+    private static function get_str( $key ) {
+        if ( empty( $_GET[ $key ] ) || ! is_scalar( $_GET[ $key ] ) ) return null;
+        $val = sanitize_text_field( wp_unslash( $_GET[ $key ] ) );
+        return $val === '' ? null : $val;
+    }
+
+    /**
+     * $_GET date in one of $formats, or null when absent. Anything else is
+     * rejected with a 400 rather than silently matching nothing in SQL.
+     */
+    private static function get_date( $key, $formats = array( 'Y-m-d', 'Y-m-d H:i:s' ) ) {
+        $val = self::get_str( $key );
+        if ( $val === null ) return null;
+        foreach ( $formats as $fmt ) {
+            $d = DateTime::createFromFormat( $fmt, $val );
+            if ( $d && $d->format( $fmt ) === $val ) return $val;
+        }
+        /* translators: %s: query parameter name, e.g. "start" */
+        wp_send_json_error( array( 'message' => sprintf( __( 'Invalid %s date.', 'employee-roster' ), $key ) ), 400 );
+    }
+
+    /** $_GET status restricted to $allowed, or null when absent. Unknown values get a 400. */
+    private static function get_status( $allowed, $key = 'status' ) {
+        $val = self::get_str( $key );
+        if ( $val === null ) return null;
+        $val = sanitize_key( $val );
+        if ( ! in_array( $val, $allowed, true ) ) {
+            wp_send_json_error( array( 'message' => __( 'Invalid status filter.', 'employee-roster' ) ), 400 );
+        }
+        return $val;
+    }
+
     private static function ok( $data ) {
         wp_send_json_success( $data );
     }
@@ -106,9 +139,9 @@ class EMPR_Ajax {
         self::verify();
         $args = array();
         if ( ! EMPR_Roles::can_view_all() ) $args['user_id'] = get_current_user_id();
-        if ( ! empty( $_GET['start'] ) )   $args['start']   = sanitize_text_field( $_GET['start'] );
-        if ( ! empty( $_GET['end'] ) )     $args['end']     = sanitize_text_field( $_GET['end'] );
-        if ( ! empty( $_GET['status'] ) )  $args['status']  = sanitize_text_field( $_GET['status'] );
+        $args['start']   = self::get_date( 'start' );
+        $args['end']     = self::get_date( 'end' );
+        $args['status']  = self::get_status( array( 'draft', 'published', 'cancelled' ) );
         self::ok( EMPR_Shifts::query( $args ) );
     }
 
@@ -389,8 +422,8 @@ class EMPR_Ajax {
 
     public static function get_timesheets() {
         self::verify_can_view();
-        $start = ! empty( $_GET['start'] ) ? sanitize_text_field( $_GET['start'] ) : null;
-        $end   = ! empty( $_GET['end'] )   ? sanitize_text_field( $_GET['end'] )   : null;
+        $start = self::get_date( 'start' );
+        $end   = self::get_date( 'end' );
 
         $shift_mode    = EMPR_Settings::get( 'allow_self_clock', '1' ) !== '1';
 
@@ -451,8 +484,8 @@ class EMPR_Ajax {
     public static function get_timesheet_user() {
         self::verify();
         $uid   = ! empty( $_GET['user_id'] ) ? absint( $_GET['user_id'] ) : 0;
-        $start = ! empty( $_GET['start'] )   ? sanitize_text_field( $_GET['start'] ) : null;
-        $end   = ! empty( $_GET['end'] )     ? sanitize_text_field( $_GET['end'] )   : null;
+        $start = self::get_date( 'start' );
+        $end   = self::get_date( 'end' );
         if ( ! $uid ) {
             wp_send_json_error( array( 'message' => __( 'user_id required.', 'employee-roster' ) ), 400 );
         }

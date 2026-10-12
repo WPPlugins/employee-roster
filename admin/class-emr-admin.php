@@ -108,9 +108,9 @@ class EMPR_Admin {
             if ( in_array( $f, $bool_fields, true ) ) {
                 $val = isset( $_POST[ 'empr_' . $f ] ) ? '1' : '0';
             } elseif ( in_array( $f, $int_fields, true ) ) {
-                $val = max( 1, (int) ( isset( $_POST[ 'empr_' . $f ] ) ? $_POST[ 'empr_' . $f ] : 0 ) );
+                $val = max( 1, (int) ( isset( $_POST[ 'empr_' . $f ] ) ? wp_unslash( $_POST[ 'empr_' . $f ] ) : 0 ) );
             } elseif ( in_array( $f, $float_fields, true ) ) {
-                $val = max( 0, (float) ( isset( $_POST[ 'empr_' . $f ] ) ? $_POST[ 'empr_' . $f ] : 0 ) );
+                $val = max( 0, (float) ( isset( $_POST[ 'empr_' . $f ] ) ? wp_unslash( $_POST[ 'empr_' . $f ] ) : 0 ) );
             } elseif ( in_array( $f, $json_fields, true ) ) {
                 $raw     = isset( $_POST[ 'empr_' . $f ] ) ? wp_unslash( $_POST[ 'empr_' . $f ] ) : '[]';
                 $decoded = self::sanitize_location_entries( json_decode( $raw, true ) );
@@ -200,7 +200,7 @@ class EMPR_Admin {
     }
 
     public static function render_app() {
-        $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : 'employee-roster';
+        $page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'employee-roster';
         if ( $page === 'employee-roster' ) {
             $page = 'employee-roster';
         } else {
@@ -228,7 +228,7 @@ class EMPR_Admin {
 
     public static function assets( $hook ) {
         $page = isset( $_GET['page'] )
-            ? sanitize_key( $_GET['page'] )
+            ? sanitize_key( wp_unslash( $_GET['page'] ) )
             : '';
 
         // Colour for the Upgrade link in the sidebar. Attached to core's 'admin-menu'

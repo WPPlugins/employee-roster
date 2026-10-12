@@ -1,10 +1,10 @@
 === EmpRoster ===
-Contributors: thealiflab
+Contributors: aliflab
 Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
-Tested up to: 7.1
+Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 2.8.25
+Stable tag: 2.8.28
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,12 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.28 =
+* The EmpRoster entry on the Plugins page now shows "View details" and "Changelog" links. Changelog opens the plugin details window straight on the changelog tab, so you can see what changed without leaving your site.
+* The plugin author is now listed as aliflab, linking to https://aliflab.github.io.
+* Filtering shifts, timesheets, attendance, leave, swap requests, open shifts and login logs is stricter about what it accepts. A malformed date or an unknown status is now rejected with a clear error instead of silently returning an empty list, so a bad filter can no longer look like a period with no hours or no requests. The screens in the plugin always send valid values, so nothing changes in normal use.
+* Hardened how the plugin reads values from page addresses and the settings form, following WordPress coding standards.
 
 = 2.8.25 =
 * Fixed the approved-leave check refusing the wrong shifts on sites whose timezone is ahead of UTC, such as Australia. A shift on the day before someone's leave was refused whenever it ended in the afternoon (from 2:00 PM on a Sydney site in winter), even though it did not touch the leave, while a shift starting that late on the last day of the leave was let through.

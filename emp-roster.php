@@ -3,11 +3,11 @@
  * Plugin Name:       EmpRoster
  * Plugin URI:        https://employeeroster.io
  * Description:       Complete staff rostering, shift scheduling, time & attendance, and leave management. No subscriptions. No per-user fees. Your data, your server.
- * Version:           2.8.25
+ * Version:           2.8.28
  * Requires at least: 5.8
  * Requires PHP:      7.4
- * Author:            thealiflab
- * Author URI:        https://thealiflab.github.io/
+ * Author:            aliflab
+ * Author URI:        https://aliflab.github.io
  * License:           GPL v2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       employee-roster
@@ -32,7 +32,7 @@ if ( ! function_exists( 'emr_fs' ) ) {
     }
 }
 
-define( 'EMPR_VERSION',     '2.8.25' );
+define( 'EMPR_VERSION',     '2.8.28' );
 define( 'EMPR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'EMPR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
 define( 'EMPR_PLUGIN_FILE', __FILE__ );
@@ -268,3 +268,52 @@ function empr_plugin_action_links( $links ) {
     return $links;
 }
 add_filter( 'plugin_action_links_' . EMPR_PLUGIN_BASE, 'empr_plugin_action_links' );
+
+/**
+ * Plugins list row meta: "Version x | By aliflab | View details | Changelog".
+ *
+ * Core only adds "View details" when the plugin's slug is in the update
+ * transient, and otherwise falls back to "Visit plugin site" — so rebuild the
+ * tail of the row ourselves. Both links open the core plugin-information modal
+ * (served by WordPress.org, or by Freemius for premium installs).
+ */
+function empr_plugin_row_meta( $meta, $file ) {
+    if ( EMPR_PLUGIN_BASE !== $file ) {
+        return $meta;
+    }
+
+    // Keep "Version x" and "By aliflab"; drop core's details / plugin-site link.
+    $meta = array_values( array_filter( $meta, function ( $item ) {
+        return false === strpos( $item, 'plugin-information' )
+            && false === strpos( $item, 'employeeroster.io' );
+    } ) );
+
+    if ( ! current_user_can( 'install_plugins' ) ) {
+        return $meta;
+    }
+
+    $details_url = function ( $section = '' ) {
+        return network_admin_url(
+            'plugin-install.php?tab=plugin-information&plugin=employee-roster'
+            . ( $section ? '&section=' . $section : '' )
+            . '&TB_iframe=true&width=600&height=550'
+        );
+    };
+    $link = '<a href="%s" class="thickbox open-plugin-details-modal" aria-label="%s" data-title="EmpRoster">%s</a>';
+
+    $meta[] = sprintf(
+        $link,
+        esc_url( $details_url() ),
+        esc_attr__( 'More information about EmpRoster', 'employee-roster' ),
+        esc_html__( 'View details', 'employee-roster' )
+    );
+    $meta[] = sprintf(
+        $link,
+        esc_url( $details_url( 'changelog' ) ),
+        esc_attr__( 'EmpRoster changelog', 'employee-roster' ),
+        esc_html__( 'Changelog', 'employee-roster' )
+    );
+
+    return $meta;
+}
+add_filter( 'plugin_row_meta', 'empr_plugin_row_meta', 10, 2 );
