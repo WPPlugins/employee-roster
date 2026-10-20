@@ -421,11 +421,17 @@
     const el = document.createElement('div');
     el.className = `wpr-toast wpr-toast--${type}`;
     const icon = { ok:'✓', err:'✕', info:'ℹ', warn:'⚠' }[type] || '●';
-    el.innerHTML = `<span class="wpr-toast__icon">${icon}</span><span>${msg}</span>`;
+    // Message as text, never HTML: server errors embed user-editable display names.
+    el.innerHTML = `<span class="wpr-toast__icon">${icon}</span><span class="wpr-toast__msg"></span>`;
+    el.querySelector('.wpr-toast__msg').textContent = msg;
     document.body.appendChild(el);
     requestAnimationFrame(() => el.classList.add('wpr-toast--in'));
     setTimeout(() => { el.classList.remove('wpr-toast--in'); setTimeout(() => el.remove(), 400); }, duration);
   }
+
+  // Server codes for scheduling clashes — shown as amber warnings, not red errors.
+  const CONFLICT_CODES = ['overlap', 'assignment_conflict', 'leave_overlap', 'conflict', 'slot_full'];
+  const isConflictErr  = e => CONFLICT_CODES.includes(e && e.code);
 
   function spin(el) { el.innerHTML = '<div class="wpr-spin"><div></div><div></div><div></div><div></div></div>'; }
 
@@ -1600,7 +1606,11 @@
             }
             if (!(await jobSheetSave(ov, shiftIds, onSave))) return;
             toast(shift ? 'Shift updated.' : 'Shift created.'); ov.remove(); onSave();
-          } catch(e) { toast(e.message, 'err'); resetBtn(); }
+          } catch(e) {
+            if (isConflictErr(e)) toast(e.message, 'warn', 8000);
+            else toast(e.message, 'err');
+            resetBtn();
+          }
         }},
       ],
     });
@@ -1786,8 +1796,7 @@
             }
             toast('Assignments saved.'); ov.remove(); onSave();
           } catch(e) {
-            const isConflict = e.code === 'overlap' || e.code === 'leave_overlap' || e.code === 'conflict' || e.code === 'slot_full';
-            toast(e.message, isConflict ? 'warn' : 'err', 8000);
+            toast(e.message, isConflictErr(e) ? 'warn' : 'err', 8000);
           }
         }},
       ],

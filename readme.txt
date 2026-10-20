@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 2.8.28
+Stable tag: 2.8.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,19 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.32 =
+* Fixed: an employee could be refused for a shift with an "already assigned" error even though nothing showed on their roster. A request left behind on an "Open with Approval" shift that was later changed to Direct or Open no longer blocks rostering.
+* Fixed: shift and leave clash messages showed the clashing shift at the wrong time, often on the wrong day, out by the site's time zone offset. They now show the real time, and the end day for overnight shifts.
+* A clash with a pending open shift request now says so and points to the Requests page, instead of reading like an existing assignment.
+* Fixed: Copy Roster saved copied shifts at the wrong time (10 to 11 hours late on an Australian site, for example). If you copied shifts with an earlier version, check their times.
+* Copy Roster now applies the same clash and approved leave checks as rostering by hand. Staff who would be double-booked or are on leave are left off the copy and listed in the result, and running the same copy twice no longer duplicates shifts.
+* Approving an open shift request, or adding someone to a shift they had requested, now checks they are not already rostered at that time.
+* Fixed: the clock-in limit of three clock-in/out cycles in 30 minutes never took effect.
+* Fixed: the "clocking in early" and "clocking in late" messages showed the wrong shift start time.
+* Fixed: on sites behind UTC, an annual leave request starting on 1 January was checked against the previous year's balance.
+* Security: pop-up notices now always show their message as plain text, so a name or shift title containing HTML can no longer run code in the browser.
+* Clash warnings when creating or editing a shift now show in amber, like other scheduling conflicts, instead of as red errors.
 
 = 2.8.28 =
 * The EmpRoster entry on the Plugins page now shows "View details" and "Changelog" links. Changelog opens the plugin details window straight on the changelog tab, so you can see what changed without leaving your site.

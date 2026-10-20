@@ -73,8 +73,8 @@ class EMPR_Assignments {
                 __( '%1$s has approved %2$s from %3$s to %4$s, so they cannot be scheduled on those days.', 'employee-roster' ),
                 $name,
                 $type,
-                wp_date( 'D j M Y', strtotime( $leave->start_date ) ),
-                wp_date( 'D j M Y', strtotime( $leave->end_date ) )
+                EMPR_Roles::local_format( 'D j M Y', $leave->start_date ),
+                EMPR_Roles::local_format( 'D j M Y', $leave->end_date )
             )
         );
     }
@@ -117,37 +117,12 @@ class EMPR_Assignments {
      * the proposed [$start_datetime, $end_datetime] window. No shift ID required.
      */
     public static function check_time_conflicts( $start_datetime, $end_datetime, $user_ids ) {
-        global $wpdb;
         $errors = array();
 
         foreach ( $user_ids as $user_id ) {
-            $overlap = $wpdb->get_row( $wpdb->prepare(
-                "SELECT a.id, s.title, s.department, s.start_datetime, s.end_datetime
-                 FROM {$wpdb->prefix}emr_assignments a
-                 INNER JOIN {$wpdb->prefix}emr_shifts s ON s.id = a.shift_id
-                 WHERE a.user_id  = %d
-                   AND a.status   IN ('confirmed','pending')
-                   AND s.start_datetime < %s
-                   AND s.end_datetime   > %s",
-                (int) $user_id,
-                $end_datetime,
-                $start_datetime
-            ) );
-
+            $overlap = self::find_overlap( (int) $user_id, $start_datetime, $end_datetime );
             if ( $overlap ) {
-                $name  = get_userdata( (int) $user_id );
-                $name  = $name ? $name->display_name : "User #{$user_id}";
-                $label = ! empty( $overlap->department ) ? $overlap->department : $overlap->title;
-                $errors[] = new WP_Error(
-                    'assignment_conflict',
-                    sprintf(
-                        '%s is already assigned to "%s" (%s – %s) which conflicts with this shift.',
-                        $name,
-                        $label,
-                        wp_date( 'D j M, g:i A', strtotime( $overlap->start_datetime ) ),
-                        wp_date( 'g:i A',        strtotime( $overlap->end_datetime ) )
-                    )
-                );
+                $errors[] = self::overlap_error( 'assignment_conflict', (int) $user_id, $overlap );
             }
         }
 
@@ -159,41 +134,68 @@ class EMPR_Assignments {
      * that overlaps with the given shift, or true if the slot is clear.
      */
     public static function check_overlap( $shift_id, $user_id ) {
-        global $wpdb;
         $shift = EMPR_Shifts::get( $shift_id );
         if ( ! $shift ) return new WP_Error( 'not_found', 'Shift not found.' );
 
-        $overlap = $wpdb->get_row( $wpdb->prepare(
-            "SELECT a.id, s.title, s.start_datetime, s.end_datetime
+        $overlap = self::find_overlap( (int) $user_id, $shift->start_datetime, $shift->end_datetime, (int) $shift_id );
+        return $overlap ? self::overlap_error( 'overlap', (int) $user_id, $overlap ) : true;
+    }
+
+    /**
+     * The user's assignment overlapping [$start_datetime, $end_datetime], or null.
+     * Confirmed rows win over pending ones so the message names a real shift.
+     *
+     * Pending rows only count on open_approval shifts. Switching a shift to
+     * direct or open leaves its pending requests behind, and from then on they
+     * are hidden from the roster (confirmed only) and from the Requests page
+     * (open_approval only) — so they used to block rostering with no way to see why.
+     */
+    private static function find_overlap( $user_id, $start_datetime, $end_datetime, $exclude_shift_id = 0 ) {
+        global $wpdb;
+        return $wpdb->get_row( $wpdb->prepare(
+            "SELECT a.id, a.status, s.title, s.department, s.start_datetime, s.end_datetime
              FROM {$wpdb->prefix}emr_assignments a
              INNER JOIN {$wpdb->prefix}emr_shifts s ON s.id = a.shift_id
-             WHERE a.user_id    = %d
-               AND a.shift_id  != %d
-               AND a.status    IN ('confirmed','pending')
+             WHERE a.user_id   = %d
+               AND a.shift_id != %d
+               AND ( a.status = 'confirmed'
+                     OR ( a.status = 'pending' AND s.assignment_type = 'open_approval' ) )
                AND s.start_datetime < %s
-               AND s.end_datetime   > %s",
+               AND s.end_datetime   > %s
+             ORDER BY a.status = 'pending', s.start_datetime
+             LIMIT 1",
             (int) $user_id,
-            (int) $shift_id,
-            $shift->end_datetime,
-            $shift->start_datetime
+            (int) $exclude_shift_id,
+            $end_datetime,
+            $start_datetime
         ) );
+    }
 
-        if ( $overlap ) {
-            $name = get_userdata( (int) $user_id );
-            $name = $name ? $name->display_name : "User #{$user_id}";
-            return new WP_Error(
-                'overlap',
-                sprintf(
-                    '%s already has a shift "%s" (%s – %s) that overlaps with this time slot.',
-                    $name,
-                    $overlap->title,
-                    wp_date( 'D j M, g:i A', strtotime( $overlap->start_datetime ) ),
-                    wp_date( 'g:i A',        strtotime( $overlap->end_datetime ) )
-                )
-            );
+    /**
+     * Builds the conflict error for a find_overlap() row. A pending request is
+     * named as such — the roster grid never draws it, so "already assigned"
+     * would point the manager at a shift they cannot find.
+     */
+    private static function overlap_error( $code, $user_id, $overlap ) {
+        $name  = get_userdata( (int) $user_id );
+        /* translators: %d = numeric user ID, shown when the user account has no display name */
+        $name  = $name ? $name->display_name : sprintf( __( 'User #%d', 'employee-roster' ), (int) $user_id );
+        $label = ! empty( $overlap->department ) ? $overlap->department : $overlap->title;
+        $start = EMPR_Roles::local_format( 'D j M, g:i A', $overlap->start_datetime );
+        // Overnight shifts end on another day — show that day rather than a bare time.
+        $end   = EMPR_Roles::local_date( $overlap->end_datetime ) === EMPR_Roles::local_date( $overlap->start_datetime )
+            ? EMPR_Roles::local_format( 'g:i A', $overlap->end_datetime )
+            : EMPR_Roles::local_format( 'D j M, g:i A', $overlap->end_datetime );
+
+        if ( $overlap->status === 'pending' ) {
+            /* translators: 1: employee name, 2: shift department or title, 3: shift start, 4: shift end */
+            $msg = __( '%1$s has a pending request for the open shift "%2$s" (%3$s – %4$s), which overlaps this shift. Approve or decline it on the Requests page first.', 'employee-roster' );
+        } else {
+            /* translators: 1: employee name, 2: shift department or title, 3: shift start, 4: shift end */
+            $msg = __( '%1$s is already assigned to "%2$s" (%3$s – %4$s), which overlaps this shift.', 'employee-roster' );
         }
 
-        return true;
+        return new WP_Error( $code, sprintf( $msg, $name, $label, $start, $end ) );
     }
 
     /**
@@ -287,6 +289,13 @@ class EMPR_Assignments {
             if ( $status === 'confirmed' && $existing->status !== 'confirmed' ) {
                 $slot_err = self::check_slot_limit( (int) $shift_id );
                 if ( is_wp_error( $slot_err ) ) return $slot_err;
+
+                // The pending row may have been skipped by find_overlap() (shift no
+                // longer open_approval) while other shifts were rostered over it.
+                $overlap = self::check_overlap( (int) $shift_id, (int) $user_id );
+                if ( is_wp_error( $overlap ) ) return $overlap;
+                $leave_overlap = self::check_leave_overlap( (int) $shift_id, (int) $user_id );
+                if ( is_wp_error( $leave_overlap ) ) return $leave_overlap;
             }
             // Re-application: an employee resubmitting after a prior decline clears
             // the review trail so the new request appears fresh in the history.

@@ -132,7 +132,9 @@
     const el = document.createElement('div');
     el.className = `wpr-toast wpr-toast--${type}`;
     const icon = { ok:'✓', err:'✕', info:'ℹ' }[type] || '●';
-    el.innerHTML = `<span class="wpr-toast__icon">${icon}</span><span>${msg}</span>`;
+    // Message as text, never HTML: server errors embed user-editable display names.
+    el.innerHTML = `<span class="wpr-toast__icon">${icon}</span><span class="wpr-toast__msg"></span>`;
+    el.querySelector('.wpr-toast__msg').textContent = msg;
     document.body.appendChild(el);
     requestAnimationFrame(() => el.classList.add('wpr-toast--in'));
     setTimeout(() => { el.classList.remove('wpr-toast--in'); setTimeout(() => el.remove(), 400); }, 3500);

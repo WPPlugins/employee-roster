@@ -71,6 +71,27 @@ class EMPR_Roles {
     }
 
     /**
+     * Format a site-local datetime string (Y-m-d or Y-m-d H:i:s) for display,
+     * e.g. local_format( 'D j M, g:i A', $shift->start_datetime ) → "Wed 21 Oct, 9:00 AM".
+     *
+     * Same trap as local_date(): wp_date( $format, strtotime( $datetime ) ) shifts
+     * the shown time by the site's UTC offset. Parsing and formatting both in UTC
+     * keeps the stored wall-clock time, while wp_date() still localizes day and
+     * month names.
+     *
+     * @param string $format          PHP date format.
+     * @param string $datetime_string Site-local datetime, no timezone.
+     * @return string
+     */
+    public static function local_format( $format, $datetime_string ) {
+        $datetime_string = trim( (string) $datetime_string );
+        if ( $datetime_string === '' ) return ''; // date_create( '' ) would mean "now"
+        $utc = new DateTimeZone( 'UTC' );
+        $dt  = date_create( $datetime_string, $utc );
+        return $dt ? wp_date( $format, $dt->getTimestamp(), $utc ) : '';
+    }
+
+    /**
      * Resolve a user's job type, defaulting to 'fulltime' for managers and
      * supervisors and 'casual' for everyone else. Mirrors the default rule in
      * EMPR_LeaveBalance::job_type() — supervisors are salaried staff and must

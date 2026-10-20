@@ -1213,6 +1213,7 @@ select.wpr-input { appearance: none; background-image: url("data:image/svg+xml,%
 .wpr-toast--info  { background: var(--wpr-navy-mid); }
 .wpr-toast--warn  { background: #451A03; }
 .wpr-toast__icon  { font-size: 1rem; flex-shrink: 0; }
+.wpr-toast__msg   { white-space: pre-line; } /* multi-conflict errors are "\n"-joined */
 .wpr-toast--ok   .wpr-toast__icon { color: #4ADE80; }
 .wpr-toast--err  .wpr-toast__icon { color: #F87171; }
 .wpr-toast--info .wpr-toast__icon { color: color-mix(in srgb, var(--wpr-brand) 55%, #fff); }
