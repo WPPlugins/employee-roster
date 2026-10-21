@@ -9,8 +9,13 @@ class EMPR_Shifts {
         $where  = array( '1 = %d' );
         $params = array( 1 );
 
+        // A shift belongs to the window its START falls in — the roster grid files each
+        // shift under its start date. Filtering `end` on end_datetime instead dropped
+        // every overnight shift that crosses the window's end (all of them in Day view),
+        // and the next window drops it too, so the shift showed nowhere while the
+        // overlap check still rightly blocked the employee.
         if ( ! empty( $args['start'] ) )  { $where[] = 's.start_datetime >= %s'; $params[] = $args['start']; }
-        if ( ! empty( $args['end'] ) )    { $where[] = 's.end_datetime <= %s';   $params[] = $args['end']; }
+        if ( ! empty( $args['end'] ) )    { $where[] = 's.start_datetime <= %s'; $params[] = $args['end']; }
         if ( isset( $args['status'] ) )   { $where[] = 's.status = %s';          $params[] = $args['status']; }
         if ( ! empty( $args['user_id'] ) ) {
             $where[] = 'sa.user_id = %d';

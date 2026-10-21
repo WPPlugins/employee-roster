@@ -149,6 +149,11 @@ class EMPR_Assignments {
      * direct or open leaves its pending requests behind, and from then on they
      * are hidden from the roster (confirmed only) and from the Requests page
      * (open_approval only) — so they used to block rostering with no way to see why.
+     * Cancelled shifts never block; drafts do, as publishing one would double-book.
+     *
+     * Overlap is half-open: a shift ending at 17:00 does not clash with one starting
+     * at 17:00. Both sides are site-local DATETIMEs, so overnight shifts compare
+     * correctly with no date or timezone handling.
      */
     private static function find_overlap( $user_id, $start_datetime, $end_datetime, $exclude_shift_id = 0 ) {
         global $wpdb;
@@ -160,6 +165,7 @@ class EMPR_Assignments {
                AND a.shift_id != %d
                AND ( a.status = 'confirmed'
                      OR ( a.status = 'pending' AND s.assignment_type = 'open_approval' ) )
+               AND s.status <> 'cancelled'
                AND s.start_datetime < %s
                AND s.end_datetime   > %s
              ORDER BY a.status = 'pending', s.start_datetime
@@ -530,7 +536,7 @@ class EMPR_Assignments {
         $params = array( current_time( 'mysql' ) );
 
         if ( $start ) { $where[] = 's.start_datetime >= %s'; $params[] = $start; }
-        if ( $end )   { $where[] = 's.end_datetime <= %s';   $params[] = $end; }
+        if ( $end )   { $where[] = 's.start_datetime <= %s'; $params[] = $end; } // by start, as EMPR_Shifts::query()
 
         $where_sql = implode( ' AND ', $where );
         $uid       = (int) $user_id;

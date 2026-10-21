@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 2.8.32
+Stable tag: 2.8.35
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,12 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.35 =
+* Fixed: overnight shifts (for example 10 PM to 6 AM) were missing from the roster and calendar when they ran past the end of the day, week or month on screen, and never appeared in Day view. Rostering the employee for an overlapping time was correctly refused, but the clashing shift could not be found. Every shift now shows under the day it starts.
+* Fixed: clocking in for an overnight shift that starts today said no shift was scheduled for today. Dashboard counts of today's and upcoming shifts now include overnight shifts too.
+* Open shifts that start in the selected period but finish after it now appear in the list of shifts available to join.
+* Cancelled shifts no longer count as a clash when rostering. Real overlaps are still blocked, including overnight shifts, and a shift that starts exactly when another ends is still allowed.
 
 = 2.8.32 =
 * Fixed: an employee could be refused for a shift with an "already assigned" error even though nothing showed on their roster. A request left behind on an "Open with Approval" shift that was later changed to Direct or Open no longer blocks rostering.
