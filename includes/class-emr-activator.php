@@ -69,6 +69,10 @@ class EMPR_Activator {
             assigned_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
             reviewed_by BIGINT UNSIGNED DEFAULT NULL,
             reviewed_at DATETIME        DEFAULT NULL,
+            response      VARCHAR(20)     NOT NULL DEFAULT 'accepted',
+            responded_at  DATETIME        DEFAULT NULL,
+            responded_by  BIGINT UNSIGNED DEFAULT NULL,
+            response_note VARCHAR(255)    DEFAULT NULL,
             PRIMARY KEY (id),
             UNIQUE KEY  uq_shift_user (shift_id, user_id),
             KEY         idx_user  (user_id),
@@ -332,6 +336,41 @@ class EMPR_Activator {
                 $wpdb->query( "ALTER TABLE {$wpdb->prefix}emr_assignments ADD COLUMN reviewed_at DATETIME DEFAULT NULL AFTER reviewed_by" );
             }
             update_option( 'empr_version', '2.5' );
+        }
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+
+        // ── Shift acceptance: response columns on assignments ─────────────────────
+        // Keyed off its own one-shot flag, not empr_version: activation writes
+        // empr_version = EMPR_VERSION while create_tables()' CREATE TABLE IF NOT EXISTS
+        // never alters an existing table, so a version gate would be skipped forever on
+        // a site that is reactivated after updating. DEFAULT 'accepted' grandfathers
+        // every existing assignment — only assignments made from now on await a response.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+        // Reason: Schema operations (SHOW COLUMNS, ALTER TABLE) on an internal
+        // plugin table. The table name is a hardcoded {$wpdb->prefix}emr_*
+        // constant, never user input. prepare() cannot be used for DDL statements.
+        if ( get_option( 'empr_assignment_response_migrated' ) !== '1' ) {
+            $cols = $wpdb->get_col( "SHOW COLUMNS FROM {$wpdb->prefix}emr_assignments" );
+            if ( ! empty( $cols ) ) {
+                if ( ! in_array( 'response', $cols, true ) ) {
+                    $wpdb->query( "ALTER TABLE {$wpdb->prefix}emr_assignments ADD COLUMN response VARCHAR(20) NOT NULL DEFAULT 'accepted' AFTER reviewed_at" );
+                }
+                if ( ! in_array( 'responded_at', $cols, true ) ) {
+                    $wpdb->query( "ALTER TABLE {$wpdb->prefix}emr_assignments ADD COLUMN responded_at DATETIME DEFAULT NULL AFTER response" );
+                }
+                if ( ! in_array( 'responded_by', $cols, true ) ) {
+                    $wpdb->query( "ALTER TABLE {$wpdb->prefix}emr_assignments ADD COLUMN responded_by BIGINT UNSIGNED DEFAULT NULL AFTER responded_at" );
+                }
+                if ( ! in_array( 'response_note', $cols, true ) ) {
+                    $wpdb->query( "ALTER TABLE {$wpdb->prefix}emr_assignments ADD COLUMN response_note VARCHAR(255) DEFAULT NULL AFTER responded_by" );
+                }
+                // Only mark done once every column is confirmed present, so a failed
+                // ALTER is retried on the next admin load rather than silently skipped.
+                $cols = $wpdb->get_col( "SHOW COLUMNS FROM {$wpdb->prefix}emr_assignments" );
+                if ( ! array_diff( array( 'response', 'responded_at', 'responded_by', 'response_note' ), $cols ) ) {
+                    update_option( 'empr_assignment_response_migrated', '1' );
+                }
+            }
         }
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 

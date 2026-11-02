@@ -85,6 +85,8 @@ class EMPR_Deactivator {
             'empr_wizard_completed',
             'empr_trial_expired_notice_dismissed',
             'empr_login_logs_enabled', 'empr_login_logs_retention',
+            'empr_shift_confirmation_enabled', 'empr_notify_shift_declined', 'empr_notify_shift_accepted',
+            'empr_assignment_response_migrated',
             // Legacy state that may be left behind by an older install — no active
             // logic in this build reads it; deleted here only so uninstall leaves
             // nothing of it behind.

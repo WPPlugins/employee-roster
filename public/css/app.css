@@ -1404,3 +1404,5 @@ select.wpr-input { appearance: none; background-image: url("data:image/svg+xml,%
   .wpr-profile-card { flex-wrap: wrap; gap: .875rem; }
   .wpr-profile-card > .wpr-btn { order: 3; width: 100%; text-align: center; }
 }
+
+

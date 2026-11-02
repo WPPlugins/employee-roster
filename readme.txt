@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 2.8.35
+Stable tag: 2.8.40
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,14 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 2.8.40 =
+* New (Starter and above): Shift Confirmation. Staff can now accept or decline the shifts they are assigned, with an optional reason. New assignments show as Pending until the employee responds, and the roster shows each person's response.
+* Declining does not remove anyone from a shift. The shift stays on the roster marked Declined until a manager reassigns it, removes the employee, or asks them again. Managers can also accept on an employee's behalf.
+* Moving a shift's start or end time asks staff to confirm the new time. Shifts that have already started can no longer be accepted or declined.
+* The Dashboard menu shows a badge with the number of upcoming shifts waiting for your response, and it updates without reloading the page.
+* Employee shift emails ask staff to sign in and respond while a response is pending. Managers can choose to be emailed when a shift is declined (on by default) or accepted (off by default).
+* Turn it on or off under Settings > Shift Confirmation. Turning it off hides every confirmation status and stops the related emails; responses already given are kept and reappear if you turn it back on. Existing assignments are treated as accepted, so nobody is asked to confirm shifts already on the roster.
 
 = 2.8.35 =
 * Fixed: overnight shifts (for example 10 PM to 6 AM) were missing from the roster and calendar when they ran past the end of the day, week or month on screen, and never appeared in Day view. Rostering the employee for an overlapping time was correctly refused, but the clashing shift could not be found. Every shift now shows under the day it starts.

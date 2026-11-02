@@ -208,6 +208,12 @@
     if (p === '/assignments/history')                     return 'empr_get_assignment_history';
     if (p.match(/^\/assignments\/\d+\/review$/))          return 'empr_review_assignment';
 
+    // Shift acceptance / decline
+    if (p === '/shift-responses')                         return 'empr_get_shift_responses';
+    if (p === '/shift-responses/manage')                  return 'empr_manage_shift_response';
+    if (p === '/shift-responses/count')                   return 'empr_get_shift_response_count';
+    if (p.match(/^\/shifts\/\d+\/respond$/))             return 'empr_respond_shift';
+
     // Job sheet attachment
     if (p.match(/^\/shifts\/\d+\/job-sheet$/) && method === 'DELETE') return 'empr_delete_job_sheet';
 
@@ -724,6 +730,8 @@
             </div>` : ''}
           </div>
 
+          ${dashboardShiftResponses(d)}
+
           ${(!USER.isManager || upNext.length) ? `
           <div class="wpr-section-title">Upcoming Shifts This Week</div>
           ${upNext.length
@@ -731,6 +739,8 @@
             : `<div class="wpr-empty"><span>📭</span><p>No shifts this week.</p></div>`
           }` : ''}
         </div>`;
+
+      wireDashboardShiftResponses(el, () => viewDashboard(el));
 
       // Analytics section — optional-seam; the default seam renders nothing.
       dashboardAnalytics(el);
@@ -806,8 +816,8 @@
       spin(el);
       try {
         const range = getRange();
-        let allShifts, allStaff, leave, openShifts;
-        [allShifts, allStaff, leave, openShifts, allAvail] = await Promise.all([
+        let allShifts, allStaff, leave, openShifts, responses;
+        [allShifts, allStaff, leave, openShifts, allAvail, responses] = await Promise.all([
           // Core: shifts are required — let this propagate if it fails.
           http(`/shifts?start=${fmtD(range.start)}%2000%3A00%3A00&end=${fmtD(range.end)}%2023%3A59%3A59&status=published`),
           // Staff list: required for manager assignment UI; fall back to empty on error.
@@ -820,7 +830,10 @@
           rosterOpenShiftsFetch(range, fmtD),
           // Availability hints: purely advisory; never block the roster.
           CAN_VIEW_ALL ? http('/availability/all').catch(() => []) : Promise.resolve([]),
+          // Shift responses: optional-seam overlay, else empty.
+          rosterResponsesFetch(range, fmtD),
         ]);
+        SHIFT_RESPONSES = indexShiftResponses(responses);
 
         // `staff` keeps meaning "assignable staff" so every downstream consumer —
         // skill filter, assignment picker, detail modals, pay map — is unchanged.
@@ -1082,11 +1095,12 @@
                   const isFuture = new Date(s.start_datetime) > new Date();
                   const swapBtn  = shiftSwapBtn(u, s, isFuture);
                   const sc = shiftColor(s.location, s.department);
-                  return `<div class="wpr-roster-shift" style="--sc:${sc}" data-shift-id="${s.id}">
+                  return `<div class="wpr-roster-shift${shiftResponseTileCls(s, u.id)}" style="--sc:${sc}" data-shift-id="${s.id}">
                     <span class="wpr-rshift__title">${s.department || s.title || 'Shift'}</span>
                     <span class="wpr-rshift__time">${fmtTime(s.start_datetime)} – ${fmtTime(s.end_datetime)}</span>
                     ${s.location ? `<span class="wpr-rshift__loc" style="color:${sc}">📍 ${s.location}</span>` : ''}
                     <span class="wpr-rshift__dur">${fmtHours(shiftDuration(s))}</span>
+                    ${shiftResponseChip(s, u.id)}
                     ${jobSheetClip(s)}
                     ${swapBtn}
                   </div>`;
@@ -1251,9 +1265,9 @@
       // Renders up to two assignee names, tagging departed staff. `html` false
       // yields the plain-text form used inside title attributes.
       const assigneeLine = (list, html) => {
-        const shown = list.slice(0, 2).map(n => n.inactive
+        const shown = list.slice(0, 2).map(n => (n.inactive
           ? (html ? `${n.name} <span class="wpr-inactive-tag">(inactive)</span>` : `${n.name} (inactive)`)
-          : n.name).join(', ');
+          : n.name) + (html && n.mark ? n.mark : '')).join(', ');
         return shown + (list.length > 2 ? ` +${list.length - 2} more` : '');
       };
 
@@ -1299,7 +1313,7 @@
                           const nm = staffById[id];
                           if (!nm) return null;
                           if (inactiveIds.has(id)) return isPastKey(key) ? { name: nm, inactive: true } : null;
-                          return { name: nm, inactive: false };
+                          return { name: nm, inactive: false, mark: shiftResponseMark(s, id) };
                         }).filter(Boolean);
                         const staffLine = USER.isManager
                           ? (names.length ? assigneeLine(names, false) : 'Unassigned')
@@ -1314,6 +1328,7 @@
                           <span class="wpr-rshift__time">${fmtTime(s.start_datetime)}–${fmtTime(s.end_datetime)}</span>
                           ${s.location ? `<span class="wpr-rshift__loc" style="color:${sc3}">📍 ${s.location}</span>` : ''}
                           <span class="wpr-rshift__dur">${fmtHours(shiftDuration(s))}</span>
+                          ${!CAN_VIEW_ALL ? shiftResponseChip(s, USER.id) : ''}
                           ${jobSheetClip(s)}
                           ${staffLineHTML ? `<span class="wpr-rshift__dept">${staffLineHTML}</span>` : ''}
                         </button>`;
@@ -1820,9 +1835,10 @@
         catch(e) { toast(e.message, 'err'); }
       }});
     }
+    actions.push(...shiftResponseActions(shift, onSave));
     actions.push({ id:'close', label:'Close', cls:'wpr-btn--ghost', fn: ov => ov.remove() });
 
-    modal({
+    const ov = modal({
       title: shift.title,
       body: `
         <div class="wpr-shift-detail">
@@ -1838,9 +1854,11 @@
             ${shift.notes ? `<div class="wpr-shift-detail__row wpr-shift-detail__row--notes"><span>Notes</span><em>${shift.notes}</em></div>` : ''}
             ${jobSheetDetailRow(shift)}
           </div>
-        </div>`,
+        </div>
+        ${shiftResponseRows(shift, staff)}`,
       actions,
     });
+    wireShiftResponseRows(ov, shift, onSave);
   }
 
 
@@ -3374,18 +3392,24 @@
   /* ═══════════════ NAVIGATION ═══════════════ */
 
   function updateNavBadge(n) {
+    setNavBadge('wpr-req-badge', '#adminmenu a[href*="employee-roster-leave"]', '[data-nav="leave"]', n);
+  }
+
+  // One red count badge on a menu item. Shared by the Requests badge above and the
+  // Dashboard new-shift badge so both look and behave identically.
+  function setNavBadge(id, adminSelector, navSelector, n) {
     // In WP admin the plugin's own sidebar is hidden (display:none via admin.css).
     // Target the WP admin menu submenu link instead so the badge is actually visible.
-    var adminLink  = document.querySelector('#adminmenu a[href*="employee-roster-leave"]');
-    var customLink = document.querySelector('[data-nav="leave"]');
+    var adminLink  = document.querySelector(adminSelector);
+    var customLink = document.querySelector(navSelector);
     var link = adminLink || customLink;
 
-    var b = document.getElementById('wpr-req-badge');
+    var b = document.getElementById(id);
     if (n > 0) {
       if (!b) {
         if (!link) return;
         b = document.createElement('span');
-        b.id = 'wpr-req-badge';
+        b.id = id;
         b.style.cssText = adminLink
           ? 'display:inline-block;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;margin-left:6px;vertical-align:middle;box-sizing:border-box'
           : 'display:inline-flex;align-items:center;justify-content:center;min-width:1.2rem;height:1.2rem;padding:0 .28rem;border-radius:.6rem;background:#dc2626;color:#fff;font-size:.65rem;font-weight:700;line-height:1;margin-left:auto;flex-shrink:0';
@@ -3522,6 +3546,26 @@
   function jobSheetClip() { return ''; }
   function rosterOpenRow() { return ''; }
 
+  // Shift acceptance / decline — optional-seam. SHIFT_RESPONSES is keyed
+  // 'shiftId:userId' and refilled on every roster load.
+  let SHIFT_RESPONSES = {};
+  function indexShiftResponses(rows) {
+    const idx = {};
+    (rows || []).forEach(r => { idx[`${r.shift_id}:${r.user_id}`] = r; });
+    return idx;
+  }
+  function rosterResponsesFetch() { return Promise.resolve([]); }
+  function shiftResponseChip() { return ''; }
+  function shiftResponseTileCls() { return ''; }
+  function shiftResponseMark() { return ''; }
+  function shiftResponseRows() { return ''; }
+  function shiftResponseActions() { return []; }
+  function wireShiftResponseRows() {}
+  function dashboardShiftResponses() { return ''; }
+  function wireDashboardShiftResponses() {}
+  // Keeps the Dashboard menu badge (new shifts awaiting a response) live. Called once from boot().
+  function initShiftResponseBadge() {}
+
   // Shift modal fields/handlers that are optional-seam.
   function shiftTypeOptions() { return ''; }
   function jobSheetField() { return ''; }
@@ -3608,6 +3652,8 @@
         onSettings(data, function() { route(page, content); });
       }).catch(function() {});
     });
+
+    initShiftResponseBadge();
   }
 
   // boot() is invoked at the very end of the concatenated file (in the optional views fragment

@@ -224,6 +224,8 @@ function empr_card_controls() { ?>
 
       
 
+      
+
       <div class="emr-card emr-card--muted" data-card="pages">
         <div class="emr-card__hd">
           <span class="emr-card__icon">◫</span>

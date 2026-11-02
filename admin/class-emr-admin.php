@@ -533,6 +533,12 @@ class EMPR_Admin {
 .emr-card__meta   { flex: 1; min-width: 0; }
 .emr-card__title  { font-size: .825rem; font-weight: 700; color: #0f172a; line-height: 1.3; }
 .emr-card__desc   { font-size: .73rem; color: #94a3b8; margin-top: 2px; line-height: 1.45; }
+.emr-card__new {
+  display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px;
+  background: var(--wpr-brand, #2563EB); color: #fff;
+  font-size: .6rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  line-height: 1.4; vertical-align: 1px;
+}
 /* ── Directional controls ─────────────────────────────────────────────────── */
 .emr-card__controls {
   display: flex; gap: 2px; flex-shrink: 0; align-self: flex-start;
@@ -820,6 +826,19 @@ class EMPR_Admin {
     sync();
   }
 
+  /* ── Rows that only apply while a master checkbox is on ─────────────────── */
+  // Hidden, not disabled: a disabled input is left out of the POST and would be
+  // saved as unchecked, losing the choice for when the master is switched back on.
+  function initDependents() {
+    document.querySelectorAll(\'[data-emr-depends]\').forEach(function (row) {
+      var cb = document.getElementById(row.getAttribute(\'data-emr-depends\'));
+      if (!cb) return;
+      function sync() { row.style.display = cb.checked ? \'\' : \'none\'; }
+      cb.addEventListener(\'change\', sync);
+      sync();
+    });
+  }
+
   /* ── Bootstrap ──────────────────────────────────────────────────────────── */
   restoreLayout();
   updateButtons();
@@ -827,6 +846,7 @@ class EMPR_Admin {
   renderDepts();
   renderLocs();
   initBudgetDays();
+  initDependents();
 
 })();';
     }

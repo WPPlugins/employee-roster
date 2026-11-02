@@ -3,7 +3,7 @@
  * Plugin Name:       EmpRoster
  * Plugin URI:        https://employeeroster.io
  * Description:       Complete staff rostering, shift scheduling, time & attendance, and leave management. No subscriptions. No per-user fees. Your data, your server.
- * Version:           2.8.35
+ * Version:           2.8.40
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            aliflab
@@ -32,7 +32,7 @@ if ( ! function_exists( 'emr_fs' ) ) {
     }
 }
 
-define( 'EMPR_VERSION',     '2.8.35' );
+define( 'EMPR_VERSION',     '2.8.40' );
 define( 'EMPR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'EMPR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
 define( 'EMPR_PLUGIN_FILE', __FILE__ );
@@ -52,6 +52,7 @@ $emr_includes = array(
     'includes/class-emr-attendance.php',
     'includes/class-emr-availability.php',
     'includes/class-emr-swap-requests.php',
+    'includes/class-emr-shift-responses.php',
     'includes/class-emr-analytics.php',
     'includes/class-emr-leave-balance.php',
     'includes/class-emr-login-logs.php',

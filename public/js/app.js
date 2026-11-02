@@ -374,6 +374,7 @@
       </article>`;
   }
 
+
   function shiftModal(shift, staff, onSave) {
     const depts = (SET.departments || []).map(r => `<option value="${r}" ${shift?.department===r?'selected':''}>${r}</option>`).join('');
     const locs  = (SET.locations  || []).map(l => `<option value="${l}" ${shift?.location===l?'selected':''}>${l}</option>`).join('');
