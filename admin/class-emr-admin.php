@@ -432,7 +432,7 @@ class EMPR_Admin {
                 break;
 
             case 'departments':
-                $raw   = isset( $data['departments'] ) ? wp_unslash( $data['departments'] ) : '';
+                $raw   = isset( $data['departments'] ) ? (string) $data['departments'] : '';
                 $lines = array_values( array_filter( array_map( 'trim', explode( "\n", sanitize_textarea_field( $raw ) ) ) ) );
                 EMPR_Settings::set( 'departments', implode( "\n", $lines ) );
                 break;

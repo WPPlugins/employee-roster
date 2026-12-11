@@ -3,6 +3,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class EMPR_Leave {
 
+    /** Leave types the SPAs offer (LEAVE_TYPE in both bundles). */
+    const TYPES = array( 'annual', 'sick', 'personal', 'unpaid', 'other' );
+
     /**
      * Builds the shared WHERE clause + params for query()/count().
      * Returns array( $where_sql, $params ).

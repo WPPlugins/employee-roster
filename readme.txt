@@ -4,7 +4,7 @@ Tags: employee management, leave management, attendance, schedule, roster
 Requires at least: 5.8
 Tested up to: 7.1.3
 Requires PHP: 7.4
-Stable tag: 2.8.40
+Stable tag: 3.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,34 @@ Core features:
 6. EmpRoster Settings panel view of various options
 
 == Changelog ==
+
+= 3.0.0 =
+This is a security and reliability release. Updating is strongly recommended.
+
+* Removed: the plugin no longer registers REST API routes (/wp-json/...). The plugin's own screens have always used admin-ajax, so nothing changes inside EmpRoster. If you built your own integration on those routes, it will stop working.
+* Removed: the unused server-side CSV and PDF export endpoints. The in-browser CSV export and Print Roster work as before.
+* Security: names, emails, notes, skills, departments and locations containing quote marks could break out of form fields and run code in the browser, in the admin screens, the staff portal and the setup wizard. All of these values are now escaped.
+* Security: deactivating a staff member now signs them out everywhere straight away. A deactivated account can no longer sign in or use any EmpRoster screen, even from a session that was already open.
+* Security: only a site administrator can change a manager's email address. Managers can still change employees' and supervisors' emails.
+* Security: a manager can no longer reset the password, change the email or role, or deactivate an account that also has another WordPress role, such as Editor. Only a site administrator can. Saving such an account no longer removes its other role.
+* Security: staff must enter their current password to change their own email address.
+* Security: staff can withdraw only leave that is still pending. Approved leave must be changed by a manager.
+* Security: Login Logs now record the address the connection really came from, which can no longer be faked through request headers. Sites behind a reverse proxy can list it in wp-config.php: define( 'EMPR_TRUSTED_PROXIES', '10.0.0.5' );
+* Security: Login Logs no longer store failed sign-ins for usernames that do not exist. These were mostly automated guessing and made the table grow without limit.
+* Security: job sheet uploads accept only .pdf, .png and .jpg files, and each upload gets a random file name so its address cannot be guessed.
+* Security: a shift swap can name only an active colleague on the roster as cover. Clocking in links the session only to one of your own shifts for today.
+* Fixed: editing a leave request now updates the leave balance correctly. For example, stretching approved leave from 3 to 5 days uses 5 days, not 8, and declining it gives the days back. Approving or declining from the edit form now emails the employee.
+* Fixed: approving annual leave checks the balance again, so two pending requests can no longer together take more leave than the employee has.
+* Fixed: editing a shift no longer resets fields that were not part of the edit, such as its assignment type, slot limit, break or status.
+* Fixed: staff could not clock out when they had worked for less time than the shift's break.
+* Fixed: the same swap request could be approved twice. A swap that cannot be completed now goes back to pending instead of leaving the shift half-swapped.
+* Fixed: two staff joining the last place on an open shift at the same moment could both get it. The later one is now told the shift is full.
+* Fixed: editing an attendance record now checks that the times are valid and that clock-out is after clock-in, and refuses to reopen a session while the employee is already clocked in.
+* Fixed: on sites ahead of UTC (for example Australia), the dashboard week, the public weekly roster, and the analytics "this month" and "this year" could start on the wrong day in the morning. A payroll report run early on the 1st could include the whole previous month.
+* Fixed: the Login Logs clean-up deleted entries some hours late on sites outside UTC.
+* Fixed: department names containing a backslash lost it when saved from the setup wizard.
+* Leave requests now accept only the five leave types and real calendar dates. An impossible date such as 30 February is refused.
+* Faster: notification emails are now sent after the page has answered, so saving a shift for many staff no longer waits for every email (on servers running PHP-FPM).
 
 = 2.8.40 =
 * New (Starter and above): Shift Confirmation. Staff can now accept or decline the shifts they are assigned, with an optional reason. New assignments show as Pending until the employee responds, and the roster shows each person's response.

@@ -10,6 +10,9 @@ class EMPR_Roles {
      */
     const CASUAL_BLOCKED_LEAVE = array( 'annual', 'sick' );
 
+    /** The plugin's own roles. Not roster_role_in(), which can add 'administrator'. */
+    const ROSTER_ROLES = array( 'emr_employee', 'emr_supervisor', 'emr_manager' );
+
     public static function init() {
         $admin = get_role( 'administrator' );
         if ( $admin ) {

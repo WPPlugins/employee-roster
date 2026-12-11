@@ -725,11 +725,28 @@ class EMPR_Notifications {
         return array_filter( $recipients );
     }
 
+    /** Mail queued during an AJAX request, sent after the response (see flush()). */
+    private static $queue = array();
+
     private static function send( $to, $subject, $html, $plain ) {
         // Send HTML version. WordPress's wp_mail wraps the HTML with its own
         // MIME structure when the content-type header is set to text/html.
         $headers = array( 'Content-Type: text/html; charset=UTF-8' );
-        wp_mail( $to, $subject, $html, $headers );
+        if ( ! wp_doing_ajax() ) {
+            wp_mail( $to, $subject, $html, $headers );
+            return;
+        }
+        // In AJAX, defer: one slow SMTP send per recipient would otherwise block the manager's save.
+        if ( ! self::$queue ) add_action( 'shutdown', array( __CLASS__, 'flush' ), 1000 );
+        self::$queue[] = array( $to, $subject, $html, $headers );
+    }
+
+    /** Hooked on shutdown: finish the HTTP response first (PHP-FPM), then send the queued mail. */
+    public static function flush() {
+        if ( function_exists( 'fastcgi_finish_request' ) ) fastcgi_finish_request();
+        ignore_user_abort( true );
+        foreach ( self::$queue as $m ) wp_mail( $m[0], $m[1], $m[2], $m[3] );
+        self::$queue = array();
     }
 
     private static function format_dt( $datetime ) {

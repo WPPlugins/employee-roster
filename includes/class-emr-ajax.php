@@ -74,6 +74,12 @@ class EMPR_Ajax {
         if ( ! is_user_logged_in() ) {
             wp_send_json_error( array( 'message' => __( 'You must be logged in.', 'employee-roster' ) ), 401 );
         }
+        // Deactivated staff keep their WP account and role, so their caps would still pass every check below.
+        $uid = get_current_user_id();
+        if ( get_user_meta( $uid, 'empr_deactivated', true ) === '1' ) {
+            WP_Session_Tokens::get_instance( $uid )->destroy_all(); // ends sessions opened before deactivate_staff() did this itself
+            wp_send_json_error( array( 'message' => __( 'Your account access has been revoked. Please contact your manager.', 'employee-roster' ) ), 403 );
+        }
     }
 
     private static function verify_manager() {
@@ -240,7 +246,10 @@ class EMPR_Ajax {
         // Capture shift before update so we can detect timing changes
         $old_shift = EMPR_Shifts::get( $id );
 
-        $data = EMPR_Shifts::sanitize( $body );
+        // Start from the stored shift: sanitize() defaults every missing field, so an editor
+        // that omits assignment_type/slot_limit/break_minutes/status (the shortcode one does)
+        // would otherwise turn open shifts direct, reset breaks and re-publish cancelled shifts.
+        $data = EMPR_Shifts::sanitize( array_merge( (array) $old_shift, $body ) );
         if ( is_wp_error( $data ) ) {
             wp_send_json_error( array( 'message' => $data->get_error_message() ), 400 );
         }
@@ -545,7 +554,7 @@ class EMPR_Ajax {
                 'leave_type'   => $lr->leave_type,
                 'start_date'   => $lr->start_date,
                 'end_date'     => $lr->end_date,
-                'period_start' => wp_date( 'Y-m-d', $cs ),
+                'period_start' => gmdate( 'Y-m-d', $cs ),
                 'days'         => $days,
                 'paid'         => $paid,
                 'hours'        => $paid ? round( $days * self::LEAVE_HOURS_PER_DAY, 2 ) : 0,
@@ -565,21 +574,11 @@ class EMPR_Ajax {
      * ).
      */
     private static function calc_leave_days( $uid, $start, $end ) {
-        $args = array( 'user_id' => $uid, 'status' => 'approved' );
-        if ( $start ) $args['start'] = $start;
-        if ( $end )   $args['end']   = $end;
-
         $total = 0;
         $paid  = 0;
-        foreach ( EMPR_Leave::query( $args ) as $lr ) {
-            $ls   = strtotime( $lr->start_date );
-            $le   = strtotime( $lr->end_date );
-            $cs   = $start ? max( $ls, strtotime( $start ) ) : $ls;
-            $ce   = $end   ? min( $le, strtotime( $end ) )   : $le;
-            if ( $ce < $cs ) continue;
-            $days   = (int) round( ( $ce - $cs ) / 86400 ) + 1;
-            $total += $days;
-            if ( self::is_paid_leave_type( $lr->leave_type ) ) $paid += $days;
+        foreach ( self::get_paid_leave_entries( $uid, $start, $end ) as $entry ) {
+            $total += $entry['days'];
+            if ( $entry['paid'] ) $paid += $entry['days'];
         }
         return array( 'total' => $total, 'paid' => $paid );
     }
@@ -645,7 +644,12 @@ class EMPR_Ajax {
             'last_name'    => $last,
             'display_name' => $display ?: get_userdata( $uid )->display_name,
         );
-        if ( $email && is_email( $email ) ) {
+        if ( $email && is_email( $email ) && strtolower( $email ) !== strtolower( get_userdata( $uid )->user_email ) ) {
+            // Re-authenticate: a hijacked session must not be able to redirect password resets.
+            $current = isset( $body['current_password'] ) && is_string( $body['current_password'] ) ? $body['current_password'] : '';
+            if ( $current === '' || ! wp_check_password( $current, get_userdata( $uid )->user_pass, $uid ) ) {
+                wp_send_json_error( array( 'message' => __( 'Enter your current password to change your email address.', 'employee-roster' ) ), 403 );
+            }
             $update['user_email'] = $email;
         }
         $result = wp_update_user( $update );
@@ -709,7 +713,7 @@ class EMPR_Ajax {
 
     /** Returns the roster-display roles for a user. */
     private static function display_roles( $user ) {
-        $emr = array_values( array_intersect( (array) $user->roles, array( 'emr_employee', 'emr_supervisor', 'emr_manager' ) ) );
+        $emr = array_values( array_intersect( (array) $user->roles, EMPR_Roles::ROSTER_ROLES ) );
         if ( ! empty( $emr ) ) return $emr;
         return (array) $user->roles;
     }
@@ -817,7 +821,7 @@ class EMPR_Ajax {
             wp_send_json_error( array( 'message' => __( 'User not found.', 'employee-roster' ) ), 404 );
         }
         // Allow roster-role users and WP admins who are included in the roster.
-        $roster_roles = array_intersect( $user->roles, array( 'emr_employee', 'emr_supervisor', 'emr_manager' ) );
+        $roster_roles = array_intersect( $user->roles, EMPR_Roles::ROSTER_ROLES );
         $is_wp_admin  = user_can( $user_id, 'manage_options' );
         if ( empty( $roster_roles ) && ! $is_wp_admin ) {
             wp_send_json_error( array( 'message' => __( 'Cannot edit this user through the roster.', 'employee-roster' ) ), 403 );
@@ -826,6 +830,15 @@ class EMPR_Ajax {
         $email = sanitize_email( isset( $body['email'] ) ? $body['email'] : '' );
         $first = sanitize_text_field( isset( $body['first_name'] ) ? $body['first_name'] : '' );
         $last  = sanitize_text_field( isset( $body['last_name'] )  ? $body['last_name']  : '' );
+
+        // set_role() would also strip the account's other WordPress role, so a non-admin manager
+        // may not change it, and an unchanged role is not re-applied.
+        if ( $role && ! $is_wp_admin && self::is_mixed_role_target( $user ) ) {
+            if ( ! in_array( $role, (array) $user->roles, true ) ) {
+                wp_send_json_error( array( 'message' => __( 'This account also has another WordPress role. Only a site administrator can change its role.', 'employee-roster' ) ), 403 );
+            }
+            $role = '';
+        }
 
         $display = trim( $first . ' ' . $last );
         $update  = array(
@@ -838,7 +851,11 @@ class EMPR_Ajax {
         // the roster. Email changes can enable account takeover via
         // password-reset flows; admins must change their own email
         // through their WordPress profile, not via roster management.
-        if ( $email && is_email( $email ) && ! $is_wp_admin ) {
+        // Same takeover path for a peer manager: only a site administrator may change a manager's email.
+        $email_locked = $is_wp_admin
+            || ( in_array( 'emr_manager', (array) $user->roles, true ) && ! EMPR_Roles::is_admin() )
+            || self::is_mixed_role_target( $user );
+        if ( $email && is_email( $email ) && ! $email_locked ) {
             $update['user_email'] = $email;
         }
         wp_update_user( $update );
@@ -869,12 +886,16 @@ class EMPR_Ajax {
         if ( user_can( $user_id, 'manage_options' ) ) {
             wp_send_json_error( array( 'message' => __( 'Cannot deactivate a site administrator.', 'employee-roster' ) ), 403 );
         }
-        $roster_roles = array_intersect( $user->roles, array( 'emr_employee', 'emr_supervisor', 'emr_manager' ) );
+        $roster_roles = array_intersect( $user->roles, EMPR_Roles::ROSTER_ROLES );
         if ( empty( $roster_roles ) ) {
             wp_send_json_error( array( 'message' => __( 'Cannot deactivate this user.', 'employee-roster' ) ), 403 );
         }
+        if ( self::is_mixed_role_target( $user ) ) {
+            wp_send_json_error( array( 'message' => __( 'This account also has another WordPress role. Only a site administrator can deactivate it.', 'employee-roster' ) ), 403 );
+        }
 
         update_user_meta( $user_id, 'empr_deactivated', '1' );
+        WP_Session_Tokens::get_instance( $user_id )->destroy_all(); // log them out everywhere now
 
         global $wpdb;
 
@@ -970,7 +991,7 @@ class EMPR_Ajax {
     public static function get_deactivated_staff() {
         self::verify_manager();
         $users = get_users( array(
-            'role__in'   => array( 'emr_employee', 'emr_supervisor', 'emr_manager' ),
+            'role__in'   => EMPR_Roles::ROSTER_ROLES,
             'meta_key'   => 'empr_deactivated',
             'meta_value' => '1',
         ) );
@@ -985,6 +1006,42 @@ class EMPR_Ajax {
             );
         }
         self::ok( $result );
+    }
+
+    /**
+     * 403s unless $user is a roster account whose password this caller may reset.
+     * Shared by reactivate_staff() and reset_account(), which both set a new password.
+     */
+    /**
+     * True when $user holds a WordPress role besides the roster roles (editor, shop_manager, ...).
+     * A non-admin manager must not reset, re-email, re-role or lock out such an account:
+     * that would hand them the stronger role. Site administrators are not limited.
+     */
+    private static function is_mixed_role_target( $user ) {
+        return ! EMPR_Roles::is_admin()
+            // subscriber / customer grant less than a roster role, so they hand over nothing.
+            && (bool) array_diff( (array) $user->roles, array_merge( EMPR_Roles::ROSTER_ROLES, array( 'subscriber', 'customer' ) ) );
+    }
+
+    private static function guard_password_target( $user ) {
+        // Never allow resetting passwords of WP administrators.
+        // Prevents roster managers from locking out site admins.
+        if ( user_can( $user, 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Cannot reset password for this account.', 'employee-roster' ) ), 403 );
+        }
+
+        // Only allow resetting passwords of roster role users.
+        // Prevents managers from affecting unrelated WP accounts.
+        $roster_roles   = EMPR_Roles::ROSTER_ROLES;
+        $target_roles   = (array) $user->roles;
+        $is_roster_user = ! empty( array_intersect( $roster_roles, $target_roles ) );
+
+        if ( ! $is_roster_user ) {
+            wp_send_json_error( array( 'message' => __( 'Cannot reset password for this account.', 'employee-roster' ) ), 403 );
+        }
+        if ( self::is_mixed_role_target( $user ) ) {
+            wp_send_json_error( array( 'message' => __( 'This account also has another WordPress role. Only a site administrator can reset it.', 'employee-roster' ) ), 403 );
+        }
     }
 
     public static function reactivate_staff() {
@@ -1003,21 +1060,7 @@ class EMPR_Ajax {
             wp_send_json_error( array( 'message' => __( 'This user is not deactivated.', 'employee-roster' ) ), 400 );
         }
 
-        // Never allow resetting passwords of WP administrators.
-        // Prevents roster managers from locking out site admins.
-        if ( user_can( $user, 'manage_options' ) ) {
-            wp_send_json_error( array( 'message' => __( 'Cannot reset password for this account.', 'employee-roster' ) ), 403 );
-        }
-
-        // Only allow resetting passwords of roster role users.
-        // Prevents managers from affecting unrelated WP accounts.
-        $roster_roles   = array( 'emr_employee', 'emr_supervisor', 'emr_manager' );
-        $target_roles   = (array) $user->roles;
-        $is_roster_user = ! empty( array_intersect( $roster_roles, $target_roles ) );
-
-        if ( ! $is_roster_user ) {
-            wp_send_json_error( array( 'message' => __( 'Cannot reset password for this account.', 'employee-roster' ) ), 403 );
-        }
+        self::guard_password_target( $user );
 
         delete_user_meta( $user_id, 'empr_deactivated' );
 
@@ -1092,8 +1135,8 @@ class EMPR_Ajax {
         $uid      = get_current_user_id();
         $today    = current_time( 'Y-m-d' );
         $dow      = (int) current_time( 'N' );
-        $week_mon = wp_date( 'Y-m-d', strtotime( current_time( 'Y-m-d' ) . ' -' . ( $dow - 1 ) . ' days' ) );
-        $week_sun = wp_date( 'Y-m-d', strtotime( $week_mon . ' +6 days' ) );
+        $week_mon = gmdate( 'Y-m-d', strtotime( current_time( 'Y-m-d' ) . ' -' . ( $dow - 1 ) . ' days' ) );
+        $week_sun = gmdate( 'Y-m-d', strtotime( $week_mon . ' +6 days' ) );
 
         // Attendance session data is supplied by the optional dashboard_attendance()
         // seam when it is available. Without it the dashboard reports no active

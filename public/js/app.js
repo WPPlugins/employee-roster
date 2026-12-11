@@ -127,6 +127,10 @@
 
   /* ═══════════════ UI PRIMITIVES ═══════════════ */
 
+  // Escape a value for HTML, attributes above all: WordPress keeps " and ' in names,
+  // notes and reasons, so an unescaped value can break out of an attribute.
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
   function toast(msg, type = 'ok') {
     document.querySelectorAll('.wpr-toast').forEach(e => e.remove());
     const el = document.createElement('div');
@@ -376,8 +380,8 @@
 
 
   function shiftModal(shift, staff, onSave) {
-    const depts = (SET.departments || []).map(r => `<option value="${r}" ${shift?.department===r?'selected':''}>${r}</option>`).join('');
-    const locs  = (SET.locations  || []).map(l => `<option value="${l}" ${shift?.location===l?'selected':''}>${l}</option>`).join('');
+    const depts = (SET.departments || []).map(r => `<option value="${esc(r)}" ${shift?.department===r?'selected':''}>${r}</option>`).join('');
+    const locs  = (SET.locations  || []).map(l => `<option value="${esc(l)}" ${shift?.location===l?'selected':''}>${l}</option>`).join('');
     const colors = ['#2563EB','#16A34A','#DC2626','#D97706','#7C3AED','#0891B2','#BE185D','#374151'];
 
     modal({
@@ -545,7 +549,7 @@
                     <td><strong>${u.display_name}</strong></td>
                     <td>${u.email}</td>
                     <td>${(u.roles||[]).map(r => badge(r,'neutral')).join(' ')}</td>
-                    <td><button class="wpr-btn wpr-btn--xs wpr-btn--ghost" data-avail="${u.id}" data-name="${u.display_name}">View Availability</button></td>
+                    <td><button class="wpr-btn wpr-btn--xs wpr-btn--ghost" data-avail="${u.id}" data-name="${esc(u.display_name)}">View Availability</button></td>
                   </tr>`).join('')}
               </tbody>
             </table>

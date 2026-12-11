@@ -3,7 +3,7 @@
  * Plugin Name:       EmpRoster
  * Plugin URI:        https://employeeroster.io
  * Description:       Complete staff rostering, shift scheduling, time & attendance, and leave management. No subscriptions. No per-user fees. Your data, your server.
- * Version:           2.8.40
+ * Version:           3.0.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            aliflab
@@ -32,7 +32,7 @@ if ( ! function_exists( 'emr_fs' ) ) {
     }
 }
 
-define( 'EMPR_VERSION',     '2.8.40' );
+define( 'EMPR_VERSION',     '3.0.0' );
 define( 'EMPR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'EMPR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
 define( 'EMPR_PLUGIN_FILE', __FILE__ );
@@ -58,7 +58,6 @@ $emr_includes = array(
     'includes/class-emr-login-logs.php',
     'includes/class-emr-notifications.php',
     'includes/class-emr-ajax.php',
-    'includes/class-emr-rest-api.php',
     'includes/class-emr-roster-shortcode.php',
     'admin/class-emr-admin.php',
     'public/class-emr-public.php',
@@ -79,80 +78,6 @@ register_activation_hook(   EMPR_PLUGIN_FILE, array( 'EMPR_Activator',   'run' )
 register_deactivation_hook( EMPR_PLUGIN_FILE, array( 'EMPR_Deactivator', 'run' ) );
 register_uninstall_hook(    EMPR_PLUGIN_FILE, array( 'EMPR_Deactivator', 'uninstall' ) );
 
-
-/**
- * Step 1 — Early user determination for emp-roster REST requests.
- *
- * On security-hardened WordPress sites, the cookie-based current user may not
- * be set when rest_authentication_errors fires. We hook determine_current_user
- * at priority 5 to ensure the session cookie is processed for our namespace
- * before any restriction plugin runs.
- */
-function empr_determine_user_for_rest( $user_id ) {
-    if ( ! defined( 'REST_REQUEST' ) || ! REST_REQUEST ) {
-        return $user_id;
-    }
-    $rest_prefix = trailingslashit( rest_get_url_prefix() );
-    $request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-    if ( false === strpos( $request_uri, $rest_prefix . 'emp-roster/' ) ) {
-        return $user_id;
-    }
-    if ( $user_id ) {
-        return $user_id;
-    }
-    $nonce = null;
-    if ( isset( $_SERVER['HTTP_X_WP_NONCE'] ) ) {
-        $nonce = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_WP_NONCE'] ) );
-    } elseif ( isset( $_REQUEST['_wpnonce'] ) ) {
-        $nonce = sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) );
-    }
-    if ( $nonce ) {
-        $verified = wp_verify_nonce( $nonce, 'wp_rest' );
-        if ( $verified ) {
-            $cookie_user = wp_validate_auth_cookie( '', 'logged_in' );
-            if ( $cookie_user ) {
-                return $cookie_user;
-            }
-        }
-    }
-    return $user_id;
-}
-add_filter( 'determine_current_user', 'empr_determine_user_for_rest', 5 );
-
-/**
- * Step 2 — Clear any site-wide REST API restrictions for our namespace
- * once the user has been determined above.
- */
-function empr_handle_rest_auth( $result ) {
-    $rest_prefix = trailingslashit( rest_get_url_prefix() );
-    $request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-
-    if ( false === strpos( $request_uri, $rest_prefix . 'emp-roster/' ) ) {
-        return $result;
-    }
-
-    if ( true === $result ) {
-        return $result;
-    }
-
-    if ( is_wp_error( $result ) && is_user_logged_in() ) {
-        return null;
-    }
-
-    $nonce = null;
-    if ( isset( $_SERVER['HTTP_X_WP_NONCE'] ) ) {
-        $nonce = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_WP_NONCE'] ) );
-    } elseif ( isset( $_REQUEST['_wpnonce'] ) ) {
-        $nonce = sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) );
-    }
-
-    if ( $nonce && wp_verify_nonce( $nonce, 'wp_rest' ) ) {
-        return true;
-    }
-
-    return null;
-}
-add_filter( 'rest_authentication_errors', 'empr_handle_rest_auth', 1 );
 
 /**
  * Staff logins are never suspended by this plugin. An older install may have
@@ -188,6 +113,22 @@ add_filter( 'shake_error_codes', function ( $codes ) {
 } );
 
 /**
+ * Deactivated staff cannot sign in. Kept apart from empr_profile_mode_gate(),
+ * which the free build replaces with a pass-through: deactivation is a free feature.
+ *
+ * @param WP_User|WP_Error $user
+ * @return WP_User|WP_Error
+ */
+function empr_deactivated_login_gate( $user ) {
+    if ( is_wp_error( $user ) || user_can( $user, 'manage_options' ) ) return $user;
+    if ( get_user_meta( $user->ID, 'empr_deactivated', true ) === '1' ) {
+        return new WP_Error( 'emr_deactivated', __( 'Your account access has been revoked. Please contact your manager.', 'employee-roster' ) );
+    }
+    return $user;
+}
+add_filter( 'wp_authenticate_user', 'empr_deactivated_login_gate', 10, 1 );
+
+/**
  * Register taxonomies on the init hook so $wp_rewrite is available.
  */
 function empr_register_taxonomies() {
@@ -210,7 +151,6 @@ function empr_init() {
     // and triggers a _load_textdomain_just_in_time notice on WP 6.7+.
 
     if ( class_exists( 'EMPR_Roles' ) )           { EMPR_Roles::init(); }
-    if ( class_exists( 'EMPR_REST_API' ) )         { EMPR_REST_API::init(); }
     if ( class_exists( 'EMPR_Ajax' ) )             { EMPR_Ajax::init(); }
     if ( class_exists( 'EMPR_Admin' ) )            { EMPR_Admin::init(); }
     if ( class_exists( 'EMPR_Public' ) )           { EMPR_Public::init(); }

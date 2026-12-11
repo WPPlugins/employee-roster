@@ -259,8 +259,6 @@
     if (p === '/analytics/layout')    return 'empr_save_analytics_layout';
     if (p === '/analytics')           return 'empr_get_analytics';
     if (p === '/roster/copy')         return 'empr_copy_roster';
-    if (p === '/export/csv')          return 'empr_export_csv';
-    if (p === '/export/pdf')          return 'empr_export_pdf';
     if (p === '/login-logs')          return method === 'DELETE' ? 'empr_delete_login_logs' : 'empr_get_login_logs';
     if (p === '/login-logs/delete')   return 'empr_delete_login_logs';
 
@@ -421,6 +419,10 @@
   }
 
   /* ═══════════════ UI PRIMITIVES ═══════════════ */
+
+  // Escape a value for HTML, attributes above all: WordPress keeps " and ' in names,
+  // notes and reasons, so an unescaped value can break out of an attribute.
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function toast(msg, type = 'ok', duration = 3500) {
     document.querySelectorAll('.wpr-toast').forEach(e => e.remove());
@@ -887,13 +889,13 @@
       const locationSelect = (CAN_VIEW_ALL && locationOptions.length > 0) ? `
         <select class="wpr-input wpr-input--sm" id="wpr-location-filter" title="Filter by location">
           <option value="">All Locations</option>
-          ${locationOptions.map(l => `<option value="${l}"${locationFilter===l?' selected':''}>${l}</option>`).join('')}
+          ${locationOptions.map(l => `<option value="${esc(l)}"${locationFilter===l?' selected':''}>${l}</option>`).join('')}
         </select>` : '';
 
       const skillSelect = (CAN_VIEW_ALL && skillOptions.length > 0) ? `
         <select class="wpr-input wpr-input--sm" id="wpr-skill-filter" title="Filter by skill">
           <option value="">All Skills</option>
-          ${skillOptions.map(s => `<option value="${s}"${skillFilter===s?' selected':''}>${s.charAt(0).toUpperCase()+s.slice(1)}</option>`).join('')}
+          ${skillOptions.map(s => `<option value="${esc(s)}"${skillFilter===s?' selected':''}>${s.charAt(0).toUpperCase()+s.slice(1)}</option>`).join('')}
         </select>` : '';
 
       return `
@@ -1323,7 +1325,7 @@
                           : '';
                         const sc3 = shiftColor(s.location, s.department);
                         return `<button class="wpr-roster-shift" style="--sc:${sc3}" data-shift-id="${s.id}"
-                          title="${[s.department||s.title||'Shift', fmtTime(s.start_datetime)+'–'+fmtTime(s.end_datetime), s.location, staffLine].filter(Boolean).join(' · ')}">
+                          title="${esc([s.department||s.title||'Shift', fmtTime(s.start_datetime)+'–'+fmtTime(s.end_datetime), s.location, staffLine].filter(Boolean).join(' · '))}">
                           <span class="wpr-rshift__title">${s.department || s.title || 'Shift'}</span>
                           <span class="wpr-rshift__time">${fmtTime(s.start_datetime)}–${fmtTime(s.end_datetime)}</span>
                           ${s.location ? `<span class="wpr-rshift__loc" style="color:${sc3}">📍 ${s.location}</span>` : ''}
@@ -1340,8 +1342,8 @@
                           ${USER.isManager ? `<span class="wpr-rleave__name">${l.display_name}${leaveInactive ? ' <span class="wpr-inactive-tag">(inactive)</span>' : ''}</span>` : ''}
                           ${l.reason ? `<span class="wpr-rleave__reason">${l.reason}</span>` : ''}`;
                         return USER.isManager
-                          ? `<button class="wpr-roster-leave" data-leave-id="${l.id}" title="${leaveTitle}">${inner}</button>`
-                          : `<div class="wpr-roster-leave" title="${leaveTitle}">${inner}</div>`;
+                          ? `<button class="wpr-roster-leave" data-leave-id="${l.id}" title="${esc(leaveTitle)}">${inner}</button>`
+                          : `<div class="wpr-roster-leave" title="${esc(leaveTitle)}">${inner}</div>`;
                       }).join('')}
                       ${(openByDate[key]||[]).map(s => {
                         const isJoined  = s.my_status === 'confirmed';
@@ -1350,7 +1352,7 @@
                         const stateCls  = isJoined ? ' wpr-cal-pill--joined' : (isPending ? ' wpr-cal-pill--pending' : ' wpr-cal-pill--open');
                         const pillColor = shiftColor(s.location, s.department);
                         return `<button class="wpr-cal-pill${stateCls}" style="--pill-color:${pillColor}" data-open-shift-id="${s.id}"
-                          title="${[s.department||s.title||'Shift', fmtTime(s.start_datetime)+'–'+fmtTime(s.end_datetime), s.location, openShiftSlotsLabel(s)].filter(Boolean).join(' · ')}">
+                          title="${esc([s.department||s.title||'Shift', fmtTime(s.start_datetime)+'–'+fmtTime(s.end_datetime), s.location, openShiftSlotsLabel(s)].filter(Boolean).join(' · '))}">
                           <span class="wpr-cal-pill__text">${prefix}${s.department || s.title || 'Shift'}</span>
                           <span class="wpr-cal-pill__meta">${fmtTime(s.start_datetime)}–${fmtTime(s.end_datetime)}${s.location ? ' · '+s.location : ''}</span>
                           ${openShiftSlotsChip(s)}
@@ -1461,8 +1463,8 @@
   }
 
   function shiftModal(shift, staff, allAvail, onSave) {
-    const depts  = (SET.departments || []).map(r => `<option value="${r}" ${shift && shift.department===r?'selected':''}>${r}</option>`).join('');
-    const locs    = (SET.locations || []).map(l => `<option value="${l.name}" ${shift && shift.location===l.name?'selected':''}>${l.name}</option>`).join('');
+    const depts  = (SET.departments || []).map(r => `<option value="${esc(r)}" ${shift && shift.department===r?'selected':''}>${r}</option>`).join('');
+    const locs    = (SET.locations || []).map(l => `<option value="${esc(l.name)}" ${shift && shift.location===l.name?'selected':''}>${l.name}</option>`).join('');
     const curType = (shift && shift.assignment_type) ? shift.assignment_type : 'direct';
     const initColor = shiftColor(shift && shift.location, shift && shift.department);
 
@@ -1476,7 +1478,7 @@
     const availMap = buildAvailMap(allAvail);
 
     const staffList = (staff || []).map(u => `
-      <label class="wpr-assign-row" data-name="${u.display_name.toLowerCase()}">
+      <label class="wpr-assign-row" data-name="${esc(u.display_name.toLowerCase())}">
         <input type="checkbox" class="sf-staff-cb" value="${u.id}" ${assignedIds.includes(Number(u.id))?'checked':''}>
         <span class="wpr-assign-info">
           <span class="wpr-assign-name">${u.display_name}</span>
@@ -1989,14 +1991,14 @@
           size:  'md',
           body: `
             <div class="wpr-form-grid">
-              <div class="wpr-field"><label>First Name</label><input id="pf-fn" class="wpr-input" value="${profile.first_name || ''}"></div>
-              <div class="wpr-field"><label>Last Name</label><input id="pf-ln" class="wpr-input" value="${profile.last_name || ''}"></div>
-              <div class="wpr-field wpr-field--full"><label>Email Address</label><input id="pf-em" class="wpr-input" type="email" value="${profile.email}"></div>
+              <div class="wpr-field"><label>First Name</label><input id="pf-fn" class="wpr-input" value="${esc(profile.first_name)}"></div>
+              <div class="wpr-field"><label>Last Name</label><input id="pf-ln" class="wpr-input" value="${esc(profile.last_name)}"></div>
+              <div class="wpr-field wpr-field--full"><label>Email Address</label><input id="pf-em" class="wpr-input" type="email" value="${esc(profile.email)}"></div>
             </div>
             ${profileSkillsEditor(profile)}
             <div class="wpr-modal-section-divider">Change Password <span>— leave blank to keep current password</span></div>
             <div class="wpr-form-grid">
-              <div class="wpr-field wpr-field--full"><label>Current Password</label><input id="pw-cur" class="wpr-input" type="password" autocomplete="current-password"></div>
+              <div class="wpr-field wpr-field--full"><label>Current Password <span style="font-weight:400;color:var(--wpr-muted)">(needed to change email or password)</span></label><input id="pw-cur" class="wpr-input" type="password" autocomplete="current-password"></div>
               <div class="wpr-field"><label>New Password <span style="font-weight:400;color:var(--wpr-muted)">(min. 8 chars)</span></label><input id="pw-new" class="wpr-input" type="password" autocomplete="new-password"></div>
               <div class="wpr-field"><label>Confirm New Password</label><input id="pw-cfm" class="wpr-input" type="password" autocomplete="new-password"></div>
             </div>`,
@@ -2007,7 +2009,9 @@
               const cur = v('#pw-cur').value;
               const nw  = v('#pw-new').value;
               const cfm = v('#pw-cfm').value;
-              const anyPw = cur || nw || cfm;
+              const anyPw = nw || cfm;
+              const emailChanged = v('#pf-em').value.trim().toLowerCase() !== String(profile.email || '').toLowerCase();
+              if (emailChanged && !cur) { toast('Enter your current password to change your email address.', 'err'); return; }
               if (anyPw) {
                 if (!cur || !nw || !cfm) { toast('Fill in all three password fields to change your password.', 'err'); return; }
                 if (nw.length < 8)       { toast('New password must be at least 8 characters.', 'err'); return; }
@@ -2021,6 +2025,7 @@
                   last_name:  v('#pf-ln').value.trim(),
                   email:      v('#pf-em').value.trim(),
                   skills:     getSkillsFromInput(ov, 'pf-skills'),
+                  current_password: emailChanged ? cur : '',
                 });
                 if (anyPw) {
                   await http('/profile/password', 'POST', { current_password: cur, new_password: nw, confirm_password: cfm });
@@ -2156,7 +2161,7 @@
           <div class="wpr-page-header">
             <h2 class="wpr-page-title">Staff <span class="wpr-count">${searchTerm ? filtered.length + ' / ' + staff.length : staff.length}</span></h2>
             <div class="wpr-page-header__actions">
-              <input type="search" id="wpr-staff-search" class="wpr-input wpr-input--sm" placeholder="Search staff…" value="${searchTerm.replace(/"/g,'&quot;')}" style="width:180px">
+              <input type="search" id="wpr-staff-search" class="wpr-input wpr-input--sm" placeholder="Search staff…" value="${esc(searchTerm)}" style="width:180px">
               ${staffExportBtn()}
               ${USER.isManager ? `<button class="wpr-btn wpr-btn--primary" id="wpr-add-staff">+ Add Staff</button>` : ''}
             </div>
@@ -2203,7 +2208,7 @@
                       <td>${u.email}</td>
                       <td>${staffRoleBadge(u.roles)}</td>
                       <td class="wpr-table__actions">
-                        <button class="wpr-btn wpr-btn--xs wpr-btn--ghost" data-reactivate-staff="${u.id}" data-name="${u.display_name}" data-email="${u.email}">Reactivate</button>
+                        <button class="wpr-btn wpr-btn--xs wpr-btn--ghost" data-reactivate-staff="${u.id}" data-name="${esc(u.display_name)}" data-email="${esc(u.email)}">Reactivate</button>
                       </td>
                     </tr>`).join('')}
                 </tbody>
@@ -2349,9 +2354,9 @@
       size:  'md',
       body: `
         <div class="wpr-form-grid">
-          <div class="wpr-field"><label>First Name</label><input id="st-fn" class="wpr-input" value="${user.first_name || ''}"></div>
-          <div class="wpr-field"><label>Last Name</label><input id="st-ln" class="wpr-input" value="${user.last_name || ''}"></div>
-          <div class="wpr-field wpr-field--full"><label>Email Address</label><input id="st-em" class="wpr-input" type="email" value="${user.email}"></div>
+          <div class="wpr-field"><label>First Name</label><input id="st-fn" class="wpr-input" value="${esc(user.first_name)}"></div>
+          <div class="wpr-field"><label>Last Name</label><input id="st-ln" class="wpr-input" value="${esc(user.last_name)}"></div>
+          <div class="wpr-field wpr-field--full"><label>Email Address</label><input id="st-em" class="wpr-input" type="email" value="${esc(user.email)}"></div>
           <div class="wpr-field"><label>Job Type</label><select id="st-jt" class="wpr-input">${staffJobTypeDropdown(currentJT)}</select></div>
         </div>
         ${staffSkillsEditor('st-skills', user.skills || [])}
@@ -2591,7 +2596,7 @@
                     <td>${u.total_hours > 0 ? `${u.total_hours.toFixed(2)}<span class="wpr-c-muted">h</span>` : '<span class="wpr-c-muted">—</span>'}</td>
                     ${timesheetLeaveCell(u)}
                     <td>
-                      <button class="wpr-btn wpr-btn--ghost wpr-btn--xs" data-view-ts="${u.user_id}" data-ts-name="${u.display_name}" data-ts-roles='${JSON.stringify(u.roles)}' data-ts-pay="${CAN_SEE_PAY ? (u.pay_rate||0) : 0}" data-ts-tax="${uPct}">Details →</button>
+                      <button class="wpr-btn wpr-btn--ghost wpr-btn--xs" data-view-ts="${u.user_id}" data-ts-name="${esc(u.display_name)}" data-ts-roles='${JSON.stringify(u.roles)}' data-ts-pay="${CAN_SEE_PAY ? (u.pay_rate||0) : 0}" data-ts-tax="${uPct}">Details →</button>
                     </td>
                   </tr>`;
                 }).join('')}
@@ -3124,7 +3129,7 @@
             </div>
             <div class="wpr-field">
               <label class="wpr-label">Notes</label>
-              <input id="wpr-rec-notes" class="wpr-input" type="text" maxlength="256" value="${record.notes||''}">
+              <input id="wpr-rec-notes" class="wpr-input" type="text" maxlength="256" value="${esc(record.notes)}">
             </div>
           </div>`,
         actions: [

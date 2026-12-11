@@ -62,7 +62,7 @@ class EMPR_Settings {
      * including 'administrator' when the "include all admins" setting is on.
      */
     public static function roster_role_in() {
-        $roles = array( 'emr_employee', 'emr_supervisor', 'emr_manager' );
+        $roles = EMPR_Roles::ROSTER_ROLES;
         if ( self::get( 'admin_include_all', '0' ) === '1' ) {
             $roles[] = 'administrator';
         }
